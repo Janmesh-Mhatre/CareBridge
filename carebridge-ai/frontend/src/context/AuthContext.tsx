@@ -7,7 +7,7 @@ const TOKEN_STORAGE_KEY = 'carebridge_access_token';
 export interface Session {
   role: Role;
   userId: string;
-  email: string;
+  carebridgeId: string;
   fullName: string;
   accessToken: string;
 }
@@ -15,19 +15,20 @@ export interface Session {
 interface Auth {
   session: Session | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<Session>;
-  register: (email: string, password: string, fullName: string) => Promise<Session>;
+  signIn: (carebridgeId: string, password: string) => Promise<Session>;
+  register: (fullName: string, password: string) => Promise<Session>;
   signOut: () => Promise<void>;
 }
 
 const Ctx = createContext<Auth | null>(null);
 
 function toSession(user: AuthUser, accessToken: string): Session {
+  const carebridgeId = user.carebridge_id || user.carebridgeId || '';
   return {
     role: user.role,
     userId: user.id,
-    email: user.email,
-    fullName: user.full_name || user.fullName || user.email,
+    carebridgeId,
+    fullName: user.full_name || user.fullName || carebridgeId,
     accessToken,
   };
 }
@@ -68,8 +69,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const signIn = useCallback(async (email: string, password: string): Promise<Session> => {
-    const res = await authApi.login(email, password);
+  const signIn = useCallback(async (carebridgeId: string, password: string): Promise<Session> => {
+    const res = await authApi.login(carebridgeId, password);
     if (!res.session?.access_token) {
       throw new Error('No access token returned from authentication service.');
     }
@@ -79,8 +80,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return nextSession;
   }, []);
 
-  const register = useCallback(async (email: string, password: string, fullName: string): Promise<Session> => {
-    const res = await authApi.register(email, password, fullName);
+  const register = useCallback(async (fullName: string, password: string): Promise<Session> => {
+    const res = await authApi.register(fullName, password);
     if (!res.session?.access_token) {
       throw new Error('Registration succeeded, but no active session was returned. Please sign in.');
     }

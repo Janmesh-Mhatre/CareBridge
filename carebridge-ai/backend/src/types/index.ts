@@ -8,8 +8,9 @@ export type ConsultationStatus = 'scheduled' | 'completed' | 'cancelled';
 
 export interface Profile {
   id: string;
+  carebridge_id: string;
   full_name: string;
-  email: string;
+  email?: string;
   role: Role;
   created_at: string;
   updated_at: string;
@@ -45,7 +46,7 @@ export interface AuditLog {
 
 export interface AuthenticatedUser {
   id: string;
-  email: string;
+  carebridgeId: string;
   role: Role;
   fullName: string;
 }

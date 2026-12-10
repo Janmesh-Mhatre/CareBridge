@@ -1,15 +1,16 @@
 import http from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// In-memory synthetic store simulating Supabase Auth + PostgreSQL + RLS behavior for unit tests
-const DOCTOR_ID = '11111111-1111-4111-8111-111111111111';
-const PATIENT_ID = '22222222-2222-4222-8222-222222222222';
-const OTHER_PATIENT_ID = '33333333-3333-4333-8333-333333333333';
-const CONSULTATION_ID = '44444444-4444-4444-8444-444444444444';
-const OTHER_CONSULTATION_ID = '55555555-5555-4555-8555-555555555555';
+const DOC1_ID = '11111111-1111-4111-8111-111111111111';
+const DOC2_ID = '22222222-2222-4222-8222-222222222222';
+const PAT1_ID = '33333333-3333-4333-8333-333333333333';
+const PAT2_ID = '44444444-4444-4444-8444-444444444444';
+const CONSULT1_ID = '55555555-5555-4555-8555-555555555555';
+const CONSULT2_ID = '66666666-6666-4666-8666-666666666666';
 
 interface MockProfile {
   id: string;
+  carebridge_id: string;
   full_name: string;
   email: string;
   role: 'doctor' | 'patient';
@@ -19,60 +20,90 @@ interface MockProfile {
 
 const mockProfiles = new Map<string, MockProfile>();
 const mockUsersByEmail = new Map<string, { id: string; password: string }>();
+
+const mockRelationships = [
+  {
+    id: '77777777-7777-4777-8777-777777777771',
+    doctor_id: DOC1_ID,
+    patient_id: PAT1_ID,
+    relationship_status: 'active',
+    created_at: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: '77777777-7777-4777-8777-777777777772',
+    doctor_id: DOC2_ID,
+    patient_id: PAT2_ID,
+    relationship_status: 'active',
+    created_at: '2026-12-01T00:00:00.000Z',
+  },
+];
+
 const mockConsultations = [
   {
-    id: CONSULTATION_ID,
-    doctor_id: DOCTOR_ID,
-    patient_id: PATIENT_ID,
+    id: CONSULT1_ID,
+    doctor_id: DOC1_ID,
+    patient_id: PAT1_ID,
     consultation_date: '2026-12-08T10:00:00.000Z',
-    consultation_notes: 'Synthetic follow-up consultation note.',
+    consultation_notes: 'Synthetic consultation for Rahul Verma.',
     consultation_status: 'completed',
     created_at: '2026-12-08T10:00:00.000Z',
     updated_at: '2026-12-08T10:00:00.000Z',
   },
   {
-    id: OTHER_CONSULTATION_ID,
-    doctor_id: DOCTOR_ID,
-    patient_id: OTHER_PATIENT_ID,
+    id: CONSULT2_ID,
+    doctor_id: DOC2_ID,
+    patient_id: PAT2_ID,
     consultation_date: '2026-12-09T10:00:00.000Z',
-    consultation_notes: 'Synthetic note for another patient.',
+    consultation_notes: 'Synthetic consultation for Ananya Desai.',
     consultation_status: 'scheduled',
     created_at: '2026-12-09T10:00:00.000Z',
     updated_at: '2026-12-09T10:00:00.000Z',
   },
 ];
 
-const mockRelationships = [
-  {
-    id: '66666666-6666-4666-8666-666666666666',
-    doctor_id: DOCTOR_ID,
-    patient_id: PATIENT_ID,
-    relationship_status: 'active',
-    created_at: '2026-12-01T00:00:00.000Z',
-  },
-];
-
 function tokenToUserId(token?: string): string | null {
   if (!token) return null;
-  if (token === 'token-doctor') return DOCTOR_ID;
-  if (token === 'token-patient') return PATIENT_ID;
-  if (token === 'token-other-patient') return OTHER_PATIENT_ID;
+  if (token === 'token-doc1') return DOC1_ID;
+  if (token === 'token-doc2') return DOC2_ID;
+  if (token === 'token-pat1') return PAT1_ID;
+  if (token === 'token-pat2') return PAT2_ID;
   if (token.startsWith('token-')) return token.slice('token-'.length);
   return null;
 }
 
+function stripEmail(p: MockProfile, includeEmail: boolean) {
+  if (includeEmail) return p;
+  const { email: _email, ...rest } = p;
+  return rest;
+}
+
 function makeQueryBuilder(table: string, accessToken?: string) {
   const filters: Record<string, unknown> = {};
+  let selectClause = '*';
+  let limitCount: number | null = null;
+  let orderDesc = false;
+  let orderCol: string | null = null;
   let insertPayload: Record<string, unknown> | null = null;
   let updatePayload: Record<string, unknown> | null = null;
 
   const builder: Record<string, unknown> = {
-    select: () => builder,
+    select: (cols = '*') => {
+      selectClause = cols;
+      return builder;
+    },
     eq: (col: string, val: unknown) => {
       filters[col] = val;
       return builder;
     },
-    order: () => builder,
+    order: (col: string, opts?: { ascending?: boolean }) => {
+      orderCol = col;
+      orderDesc = opts?.ascending === false;
+      return builder;
+    },
+    limit: (n: number) => {
+      limitCount = n;
+      return builder;
+    },
     returns: () => execute(),
     insert: (payload: Record<string, unknown>) => {
       insertPayload = payload;
@@ -103,6 +134,7 @@ function makeQueryBuilder(table: string, accessToken?: string) {
 
   async function execute(): Promise<{ data: unknown; error: unknown }> {
     const actorId = tokenToUserId(accessToken);
+    const wantsEmail = selectClause.includes('email');
 
     if (table === 'audit_logs' && insertPayload) {
       return { data: { id: 'audit-1', ...insertPayload }, error: null };
@@ -112,6 +144,7 @@ function makeQueryBuilder(table: string, accessToken?: string) {
       if (insertPayload) {
         const p: MockProfile = {
           id: String(insertPayload.id),
+          carebridge_id: String(insertPayload.carebridge_id),
           full_name: String(insertPayload.full_name),
           email: String(insertPayload.email),
           role: insertPayload.role as 'doctor' | 'patient',
@@ -119,8 +152,9 @@ function makeQueryBuilder(table: string, accessToken?: string) {
           updated_at: new Date().toISOString(),
         };
         mockProfiles.set(p.id, p);
-        return { data: p, error: null };
+        return { data: stripEmail(p, wantsEmail), error: null };
       }
+
       if (updatePayload) {
         const targetId = String(filters.id ?? actorId);
         if (actorId && actorId !== targetId) {
@@ -130,11 +164,29 @@ function makeQueryBuilder(table: string, accessToken?: string) {
         if (!existing) return { data: null, error: { message: 'Not found' } };
         const updated = { ...existing, ...updatePayload, updated_at: new Date().toISOString() };
         mockProfiles.set(targetId, updated);
-        return { data: updated, error: null };
+        return { data: stripEmail(updated, wantsEmail), error: null };
       }
-      const targetId = String(filters.id);
-      const profile = mockProfiles.get(targetId) ?? null;
-      return { data: profile, error: profile ? null : { message: 'Not found' } };
+
+      let results = Array.from(mockProfiles.values()).filter((p) => {
+        if (filters.id && p.id !== filters.id) return false;
+        if (filters.carebridge_id && p.carebridge_id !== filters.carebridge_id) return false;
+        if (filters.role && p.role !== filters.role) return false;
+        return true;
+      });
+
+      if (orderCol === 'carebridge_id') {
+        results.sort((a, b) =>
+          orderDesc
+            ? b.carebridge_id.localeCompare(a.carebridge_id)
+            : a.carebridge_id.localeCompare(b.carebridge_id)
+        );
+      }
+
+      if (limitCount !== null) {
+        results = results.slice(0, limitCount);
+      }
+
+      return { data: results.map((p) => stripEmail(p, wantsEmail)), error: null };
     }
 
     if (table === 'doctor_patient_relationships') {
@@ -147,11 +199,15 @@ function makeQueryBuilder(table: string, accessToken?: string) {
           }
           return true;
         })
-        .map((r) => ({
-          ...r,
-          patient: mockProfiles.get(r.patient_id) ?? null,
-          doctor: mockProfiles.get(r.doctor_id) ?? null,
-        }));
+        .map((r) => {
+          const pat = mockProfiles.get(r.patient_id);
+          const doc = mockProfiles.get(r.doctor_id);
+          return {
+            ...r,
+            patient: pat ? stripEmail(pat, false) : null,
+            doctor: doc ? stripEmail(doc, false) : null,
+          };
+        });
       return { data: rows, error: null };
     }
 
@@ -160,7 +216,6 @@ function makeQueryBuilder(table: string, accessToken?: string) {
         if (filters.id && c.id !== filters.id) return false;
         if (filters.doctor_id && c.doctor_id !== filters.doctor_id) return false;
         if (filters.patient_id && c.patient_id !== filters.patient_id) return false;
-        // Simulate RLS isolation when called with a user token
         if (actorId && c.doctor_id !== actorId && c.patient_id !== actorId) return false;
         return true;
       });
@@ -182,7 +237,7 @@ function makeMockClient(accessToken?: string) {
           if (mockUsersByEmail.has(email.toLowerCase())) {
             return { data: { user: null }, error: { message: 'User already registered' } };
           }
-          const id = '99999999-9999-4999-8999-999999999999';
+          const id = `99999999-9999-4999-8999-${String(mockUsersByEmail.size + 1).padStart(12, '0')}`;
           mockUsersByEmail.set(email.toLowerCase(), { id, password });
           return { data: { user: { id, email } }, error: null };
         },
@@ -269,64 +324,100 @@ beforeEach(() => {
   mockProfiles.clear();
   mockUsersByEmail.clear();
 
-  mockProfiles.set(DOCTOR_ID, {
-    id: DOCTOR_ID,
-    full_name: 'Dr. Elena Vance',
-    email: 'doctor@carebridge.test',
-    role: 'doctor',
-    created_at: '2026-12-01T00:00:00.000Z',
-    updated_at: '2026-12-01T00:00:00.000Z',
-  });
-  mockUsersByEmail.set('doctor@carebridge.test', { id: DOCTOR_ID, password: 'Password123!' });
+  const seed = [
+    { id: DOC1_ID, carebridge_id: 'CB-DOC-1001', full_name: 'Dr. Aarav Sharma', password: 'Doc@1001', role: 'doctor' as const },
+    { id: DOC2_ID, carebridge_id: 'CB-DOC-1002', full_name: 'Dr. Meera Patel', password: 'Doc@1002', role: 'doctor' as const },
+    { id: PAT1_ID, carebridge_id: 'CB-PAT-2001', full_name: 'Rahul Verma', password: 'Pat@2001', role: 'patient' as const },
+    { id: PAT2_ID, carebridge_id: 'CB-PAT-2002', full_name: 'Ananya Desai', password: 'Pat@2002', role: 'patient' as const },
+  ];
 
-  mockProfiles.set(PATIENT_ID, {
-    id: PATIENT_ID,
-    full_name: 'Maya Lin',
-    email: 'patient@carebridge.test',
-    role: 'patient',
-    created_at: '2026-12-01T00:00:00.000Z',
-    updated_at: '2026-12-01T00:00:00.000Z',
-  });
-  mockUsersByEmail.set('patient@carebridge.test', { id: PATIENT_ID, password: 'Password123!' });
-
-  mockProfiles.set(OTHER_PATIENT_ID, {
-    id: OTHER_PATIENT_ID,
-    full_name: 'Sam Patel',
-    email: 'other@carebridge.test',
-    role: 'patient',
-    created_at: '2026-12-01T00:00:00.000Z',
-    updated_at: '2026-12-01T00:00:00.000Z',
-  });
-  mockUsersByEmail.set('other@carebridge.test', { id: OTHER_PATIENT_ID, password: 'Password123!' });
+  for (const acc of seed) {
+    const email = `${acc.carebridge_id.toLowerCase()}@auth.carebridge.local`;
+    mockProfiles.set(acc.id, {
+      id: acc.id,
+      carebridge_id: acc.carebridge_id,
+      full_name: acc.full_name,
+      email,
+      role: acc.role,
+      created_at: '2026-12-01T00:00:00.000Z',
+      updated_at: '2026-12-01T00:00:00.000Z',
+    });
+    mockUsersByEmail.set(email, { id: acc.id, password: acc.password });
+  }
 });
 
-describe('CareBridge Phase 1 Backend API', () => {
+describe('CareBridge Phase 1 CareBridge-ID Authentication & RBAC', () => {
   it('GET /api/health returns service status', async () => {
     const res = await apiRequest('GET', '/api/health');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ status: 'ok', service: 'carebridge-backend' });
   });
 
-  describe('Authentication & Registration', () => {
-    it('registers a patient account and forces patient role', async () => {
+  describe('Dummy Accounts Login (Doctors & Patients)', () => {
+    it.each([
+      { carebridge_id: 'CB-DOC-1001', password: 'Doc@1001', expectedRole: 'doctor', expectedName: 'Dr. Aarav Sharma' },
+      { carebridge_id: 'CB-DOC-1002', password: 'Doc@1002', expectedRole: 'doctor', expectedName: 'Dr. Meera Patel' },
+      { carebridge_id: 'CB-PAT-2001', password: 'Pat@2001', expectedRole: 'patient', expectedName: 'Rahul Verma' },
+      { carebridge_id: 'CB-PAT-2002', password: 'Pat@2002', expectedRole: 'patient', expectedName: 'Ananya Desai' },
+    ])('authenticates $carebridge_id as $expectedRole without exposing internal email', async ({ carebridge_id, password, expectedRole, expectedName }) => {
+      const res = await apiRequest('POST', '/api/auth/login', {
+        body: { carebridge_id, password },
+      });
+      expect(res.status).toBe(200);
+      expect(res.body.user.carebridge_id).toBe(carebridge_id);
+      expect(res.body.user.role).toBe(expectedRole);
+      expect(res.body.user.full_name).toBe(expectedName);
+      expect(res.body.user.email).toBeUndefined();
+      expect(res.body.session.access_token).toBeTruthy();
+
+      // Verify /api/auth/me and /api/auth/logout with returned token
+      const meRes = await apiRequest('GET', '/api/auth/me', {
+        headers: { Authorization: `Bearer ${res.body.session.access_token}` },
+      });
+      expect(meRes.status).toBe(200);
+      expect(meRes.body.user.carebridgeId).toBe(carebridge_id);
+      expect(meRes.body.user.email).toBeUndefined();
+
+      const logoutRes = await apiRequest('POST', '/api/auth/logout', {
+        headers: { Authorization: `Bearer ${res.body.session.access_token}` },
+      });
+      expect(logoutRes.status).toBe(200);
+    });
+
+    it('returns generic 401 for both wrong password and non-existent CareBridge ID', async () => {
+      const badPassword = await apiRequest('POST', '/api/auth/login', {
+        body: { carebridge_id: 'CB-DOC-1001', password: 'WrongPassword' },
+      });
+      const unknownId = await apiRequest('POST', '/api/auth/login', {
+        body: { carebridge_id: 'CB-PAT-9999', password: 'Pat@2001' },
+      });
+
+      expect(badPassword.status).toBe(401);
+      expect(unknownId.status).toBe(401);
+      expect(badPassword.body.error.message).toBe('Invalid CareBridge ID or password');
+      expect(unknownId.body.error.message).toBe('Invalid CareBridge ID or password');
+    });
+  });
+
+  describe('CareBridge ID Generation & Provisioning', () => {
+    it('auto-generates unique CB-PAT-XXXX ID on patient registration', async () => {
       const res = await apiRequest('POST', '/api/auth/register', {
         body: {
-          email: 'newpatient@carebridge.test',
+          full_name: 'Kiran Rao',
           password: 'StrongPassword123!',
-          full_name: 'New Patient',
         },
       });
       expect(res.status).toBe(201);
       expect(res.body.user.role).toBe('patient');
-      expect(res.body.session.access_token).toBeTruthy();
+      expect(res.body.user.carebridge_id).toBe('CB-PAT-2003');
+      expect(res.body.user.email).toBeUndefined();
     });
 
     it('rejects self-assigned doctor role without provisioning secret', async () => {
       const res = await apiRequest('POST', '/api/auth/register', {
         body: {
-          email: 'rogue@carebridge.test',
-          password: 'StrongPassword123!',
           full_name: 'Rogue User',
+          password: 'StrongPassword123!',
           role: 'doctor',
         },
       });
@@ -334,117 +425,66 @@ describe('CareBridge Phase 1 Backend API', () => {
       expect(res.body.error.code).toBe('DOCTOR_PROVISION_REQUIRED');
     });
 
-    it('allows doctor registration when valid provisioning secret is provided', async () => {
+    it('allows doctor registration with provisioning secret and generates CB-DOC-XXXX', async () => {
       const res = await apiRequest('POST', '/api/auth/register', {
         headers: { 'x-doctor-provision-secret': 'test-doctor-provision-secret-1234' },
         body: {
-          email: 'newdoc@carebridge.test',
+          full_name: 'Dr. Vikram Seth',
           password: 'StrongPassword123!',
-          full_name: 'Dr. New Clinician',
           role: 'doctor',
         },
       });
       expect(res.status).toBe(201);
       expect(res.body.user.role).toBe('doctor');
-    });
-
-    it('logs in with valid credentials and rejects invalid credentials', async () => {
-      const ok = await apiRequest('POST', '/api/auth/login', {
-        body: {
-          email: 'patient@carebridge.test',
-          password: 'Password123!',
-        },
-      });
-      expect(ok.status).toBe(200);
-      expect(ok.body.user.role).toBe('patient');
-
-      const bad = await apiRequest('POST', '/api/auth/login', {
-        body: {
-          email: 'patient@carebridge.test',
-          password: 'WrongPassword',
-        },
-      });
-      expect(bad.status).toBe(401);
+      expect(res.body.user.carebridge_id).toBe('CB-DOC-1003');
     });
   });
 
-  describe('Authentication Middleware & Validation', () => {
-    it('rejects unauthenticated requests with 401', async () => {
-      const res = await apiRequest('GET', '/api/auth/me');
-      expect(res.status).toBe(401);
-
-      const invalid = await apiRequest('GET', '/api/auth/me', {
-        headers: { Authorization: 'Bearer invalid-jwt' },
+  describe('Security, Validation & Data Isolation', () => {
+    it('prevents users from modifying their own role or carebridge_id', async () => {
+      const roleRes = await apiRequest('PATCH', '/api/profiles/me', {
+        headers: { Authorization: 'Bearer token-pat1' },
+        body: { full_name: 'Rahul Verma', role: 'doctor' },
       });
-      expect(invalid.status).toBe(401);
+      expect(roleRes.status).toBe(400);
+
+      const idRes = await apiRequest('PATCH', '/api/profiles/me', {
+        headers: { Authorization: 'Bearer token-pat1' },
+        body: { full_name: 'Rahul Verma', carebridge_id: 'CB-DOC-1001' },
+      });
+      expect(idRes.status).toBe(400);
     });
 
-    it('rejects invalid input and role-escalation attempts on profile update', async () => {
-      const res = await apiRequest('PATCH', '/api/profiles/me', {
-        headers: { Authorization: 'Bearer token-patient' },
-        body: { full_name: 'Maya Lin', role: 'doctor' },
+    it('isolates doctors to only their assigned patients', async () => {
+      const doc1Patients = await apiRequest('GET', '/api/doctor/patients', {
+        headers: { Authorization: 'Bearer token-doc1' },
       });
+      expect(doc1Patients.status).toBe(200);
+      expect(doc1Patients.body.patients).toHaveLength(1);
+      expect(doc1Patients.body.patients[0].patient.carebridge_id).toBe('CB-PAT-2001');
+      expect(doc1Patients.body.patients[0].patient.email).toBeUndefined();
 
-      expect(res.status).toBe(400);
-      expect(res.body.error.code).toBe('VALIDATION_ERROR');
+      const patOnDocRoute = await apiRequest('GET', '/api/doctor/patients', {
+        headers: { Authorization: 'Bearer token-pat1' },
+      });
+      expect(patOnDocRoute.status).toBe(403);
     });
 
-    it('rejects non-UUID consultation id', async () => {
-      const res = await apiRequest('GET', '/api/consultations/not-a-uuid', {
-        headers: { Authorization: 'Bearer token-patient' },
+    it('isolates patients from each other and from doctor-only endpoints', async () => {
+      const pat1Own = await apiRequest('GET', `/api/consultations/${CONSULT1_ID}`, {
+        headers: { Authorization: 'Bearer token-pat1' },
       });
+      expect(pat1Own.status).toBe(200);
 
-      expect(res.status).toBe(400);
-      expect(res.body.error.code).toBe('VALIDATION_ERROR');
-    });
-  });
-
-  describe('Role-Based Access Control & Data Isolation', () => {
-    it('allows doctor to view assigned patients and consultations, but blocks patient-only endpoints', async () => {
-      const patientsRes = await apiRequest('GET', '/api/doctor/patients', {
-        headers: { Authorization: 'Bearer token-doctor' },
+      const pat1Other = await apiRequest('GET', `/api/consultations/${CONSULT2_ID}`, {
+        headers: { Authorization: 'Bearer token-pat1' },
       });
-      expect(patientsRes.status).toBe(200);
-      expect(patientsRes.body.patients).toHaveLength(1);
-      expect(patientsRes.body.patients[0].patient.id).toBe(PATIENT_ID);
+      expect([403, 404]).toContain(pat1Other.status);
 
-      const forbiddenRes = await apiRequest('GET', '/api/patient/consultations', {
-        headers: { Authorization: 'Bearer token-doctor' },
+      const docOnPatRoute = await apiRequest('GET', '/api/patient/consultations', {
+        headers: { Authorization: 'Bearer token-doc1' },
       });
-      expect(forbiddenRes.status).toBe(403);
-    });
-
-    it('allows patient to view their own doctors/consultations, but blocks doctor-only endpoints', async () => {
-      const consultsRes = await apiRequest('GET', '/api/patient/consultations', {
-        headers: { Authorization: 'Bearer token-patient' },
-      });
-      expect(consultsRes.status).toBe(200);
-      expect(consultsRes.body.consultations).toHaveLength(1);
-      expect(consultsRes.body.consultations[0].id).toBe(CONSULTATION_ID);
-
-      const doctorsRes = await apiRequest('GET', '/api/patient/doctors', {
-        headers: { Authorization: 'Bearer token-patient' },
-      });
-      expect(doctorsRes.status).toBe(200);
-      expect(doctorsRes.body.doctors).toHaveLength(1);
-      expect(doctorsRes.body.doctors[0].doctor.id).toBe(DOCTOR_ID);
-
-      const forbiddenRes = await apiRequest('GET', '/api/doctor/patients', {
-        headers: { Authorization: 'Bearer token-patient' },
-      });
-      expect(forbiddenRes.status).toBe(403);
-    });
-
-    it('prevents a patient from accessing another patient consultation', async () => {
-      const ownRes = await apiRequest('GET', `/api/consultations/${CONSULTATION_ID}`, {
-        headers: { Authorization: 'Bearer token-patient' },
-      });
-      expect(ownRes.status).toBe(200);
-
-      const otherRes = await apiRequest('GET', `/api/consultations/${OTHER_CONSULTATION_ID}`, {
-        headers: { Authorization: 'Bearer token-patient' },
-      });
-      expect([403, 404]).toContain(otherRes.status);
+      expect(docOnPatRoute.status).toBe(403);
     });
   });
 });

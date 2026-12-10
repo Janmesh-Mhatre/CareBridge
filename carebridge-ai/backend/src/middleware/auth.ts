@@ -32,9 +32,9 @@ export async function requireAuth(
 
     const { data: profile, error: profileError } = await supabaseAdmin
       .from('profiles')
-      .select('id, full_name, email, role')
+      .select('id, carebridge_id, full_name, role')
       .eq('id', userData.user.id)
-      .single<Pick<Profile, 'id' | 'full_name' | 'email' | 'role'>>();
+      .single<Pick<Profile, 'id' | 'carebridge_id' | 'full_name' | 'role'>>();
 
     if (profileError || !profile) {
       return next(new UnauthorizedError('User profile not found'));
@@ -43,7 +43,7 @@ export async function requireAuth(
     req.accessToken = token;
     req.user = {
       id: profile.id,
-      email: profile.email,
+      carebridgeId: profile.carebridge_id,
       role: profile.role,
       fullName: profile.full_name,
     };

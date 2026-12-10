@@ -8,13 +8,14 @@ Migration file: `supabase/migrations/20261210000001_phase1_schema.sql`
 | Column | Type | Constraints |
 | --- | --- | --- |
 | `id` | `UUID` | `PRIMARY KEY`, references `auth.users(id) ON DELETE CASCADE` |
+| `carebridge_id` | `TEXT` | `NOT NULL`, `UNIQUE`, `CHECK (carebridge_id ~ '^CB-(DOC|PAT)-[0-9]{4,}$')` |
 | `full_name` | `TEXT` | `NOT NULL`, non-empty |
-| `email` | `TEXT` | `NOT NULL`, `UNIQUE` |
+| `email` | `TEXT` | `NOT NULL`, `UNIQUE` (internal Supabase Auth mapping only; never exposed by profile APIs) |
 | `role` | `TEXT` | `NOT NULL`, `CHECK (role IN ('doctor', 'patient'))` |
 | `created_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` |
 | `updated_at` | `TIMESTAMPTZ` | `NOT NULL DEFAULT NOW()` (auto-updated by trigger) |
 
-Security trigger: `trg_profiles_prevent_role_change` blocks any `role` modification unless `auth.role() = 'service_role'`.
+Security trigger: `trg_profiles_prevent_immutable_changes` blocks any modification to `role` or `carebridge_id` unless `auth.role() = 'service_role'`.
 
 ### 2. `public.doctor_patient_relationships`
 | Column | Type | Constraints |

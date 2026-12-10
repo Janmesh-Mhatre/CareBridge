@@ -24,6 +24,7 @@ $$;
 -- A. Profiles (references Supabase auth.users)
 CREATE TABLE IF NOT EXISTS public.profiles (
   id UUID PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
+  carebridge_id TEXT NOT NULL UNIQUE CHECK (carebridge_id ~ '^CB-(DOC|PAT)-[0-9]{4,}$'),
   full_name TEXT NOT NULL CHECK (char_length(trim(full_name)) >= 1),
   email TEXT NOT NULL UNIQUE,
   role TEXT NOT NULL CHECK (role IN ('doctor', 'patient')),
@@ -31,6 +32,7 @@ CREATE TABLE IF NOT EXISTS public.profiles (
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+CREATE INDEX IF NOT EXISTS idx_profiles_carebridge_id ON public.profiles(carebridge_id);
 CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 CREATE INDEX IF NOT EXISTS idx_profiles_email ON public.profiles(email);
 
@@ -39,8 +41,8 @@ CREATE TRIGGER trg_profiles_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION public.set_updated_at();
 
--- Prevent non-service-role users from changing their role via direct table updates
-CREATE OR REPLACE FUNCTION public.prevent_role_self_escalation()
+-- Prevent non-service-role users from changing their role or carebridge_id
+CREATE OR REPLACE FUNCTION public.prevent_immutable_profile_changes()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -49,14 +51,17 @@ BEGIN
   IF NEW.role IS DISTINCT FROM OLD.role AND auth.role() <> 'service_role' THEN
     RAISE EXCEPTION 'Only an authorized administrator can change user roles.';
   END IF;
+  IF NEW.carebridge_id IS DISTINCT FROM OLD.carebridge_id AND auth.role() <> 'service_role' THEN
+    RAISE EXCEPTION 'CareBridge ID is permanent and cannot be modified.';
+  END IF;
   RETURN NEW;
 END;
 $$;
 
-CREATE TRIGGER trg_profiles_prevent_role_change
+CREATE TRIGGER trg_profiles_prevent_immutable_changes
   BEFORE UPDATE ON public.profiles
   FOR EACH ROW
-  EXECUTE FUNCTION public.prevent_role_self_escalation();
+  EXECUTE FUNCTION public.prevent_immutable_profile_changes();
 
 -- B. Doctor-Patient Relationships
 CREATE TABLE IF NOT EXISTS public.doctor_patient_relationships (

@@ -1,10 +1,13 @@
 import type { Role } from '../types';
 
-const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') || 'http://localhost:5000/api';
+const API_BASE_URL =
+  (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ||
+  'http://localhost:5000/api';
 
 export interface AuthUser {
   id: string;
-  email: string;
+  carebridge_id?: string;
+  carebridgeId?: string;
   full_name?: string;
   fullName?: string;
   role: Role;
@@ -60,17 +63,17 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
 }
 
 export const authApi = {
-  login(email: string, password: string) {
+  login(carebridge_id: string, password: string) {
     return request<AuthResponse>('/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ carebridge_id, password }),
     });
   },
 
-  register(email: string, password: string, full_name: string) {
+  register(full_name: string, password: string) {
     return request<AuthResponse>('/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ email, password, full_name, role: 'patient' }),
+      body: JSON.stringify({ full_name, password, role: 'patient' }),
     });
   },
 

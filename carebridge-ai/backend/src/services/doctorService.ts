@@ -7,7 +7,7 @@ interface RelationshipWithPatient {
   id: string;
   relationship_status: DoctorPatientRelationship['relationship_status'];
   created_at: string;
-  patient: Pick<Profile, 'id' | 'full_name' | 'email' | 'role'> | null;
+  patient: Pick<Profile, 'id' | 'carebridge_id' | 'full_name' | 'role'> | null;
 }
 
 export async function getDoctorPatients(doctorId: string, accessToken: string) {
@@ -22,8 +22,8 @@ export async function getDoctorPatients(doctorId: string, accessToken: string) {
       created_at,
       patient:profiles!doctor_patient_relationships_patient_id_fkey (
         id,
+        carebridge_id,
         full_name,
-        email,
         role
       )
     `

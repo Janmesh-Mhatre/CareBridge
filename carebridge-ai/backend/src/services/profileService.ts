@@ -8,7 +8,7 @@ export async function getMyProfile(userId: string, accessToken: string): Promise
   const client = createSupabaseUserClient(accessToken);
   const { data, error } = await client
     .from('profiles')
-    .select('id, full_name, email, role, created_at, updated_at')
+    .select('id, carebridge_id, full_name, role, created_at, updated_at')
     .eq('id', userId)
     .single<Profile>();
 
@@ -29,7 +29,7 @@ export async function updateMyProfile(
     .from('profiles')
     .update({ full_name: input.full_name })
     .eq('id', userId)
-    .select('id, full_name, email, role, created_at, updated_at')
+    .select('id, carebridge_id, full_name, role, created_at, updated_at')
     .single<Profile>();
 
   if (error || !data) {

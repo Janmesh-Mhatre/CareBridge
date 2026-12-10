@@ -4,7 +4,6 @@ import { createSupabaseUserClient, supabaseAdmin } from '../config/supabase.js';
 import type { Profile, Role } from '../types/index.js';
 import {
   BadRequestError,
-  ConflictError,
   ForbiddenError,
   UnauthorizedError,
 } from '../utils/errors.js';
@@ -23,6 +22,31 @@ function verifyDoctorProvisionSecret(providedSecret?: string): boolean {
   return timingSafeEqual(expected, received);
 }
 
+export function toInternalAuthEmail(carebridgeId: string): string {
+  return `${carebridgeId.toLowerCase()}@auth.carebridge.local`;
+}
+
+export async function generateNextCareBridgeId(role: Role): Promise<string> {
+  const prefix = role === 'doctor' ? 'CB-DOC-' : 'CB-PAT-';
+  const baseNumber = role === 'doctor' ? 1001 : 2001;
+
+  const { data, error } = await supabaseAdmin
+    .from('profiles')
+    .select('carebridge_id')
+    .eq('role', role)
+    .order('carebridge_id', { ascending: false })
+    .limit(1);
+
+  if (error || !data || data.length === 0) {
+    return `${prefix}${baseNumber}`;
+  }
+
+  const latest = String(data[0].carebridge_id ?? '');
+  const match = latest.match(/(\d+)$/);
+  const nextNumber = match ? Math.max(baseNumber, Number.parseInt(match[1], 10) + 1) : baseNumber;
+  return `${prefix}${nextNumber}`;
+}
+
 export async function registerUser(
   input: RegisterInput,
   doctorProvisionSecret?: string
@@ -39,23 +63,21 @@ export async function registerUser(
     assignedRole = 'doctor';
   }
 
-  // Create user via Supabase Auth admin API so email confirmation and role metadata
-  // are controlled server-side.
+  const carebridgeId = await generateNextCareBridgeId(assignedRole);
+  const internalEmail = toInternalAuthEmail(carebridgeId);
+
   const { data: created, error: createError } = await supabaseAdmin.auth.admin.createUser({
-    email: input.email,
+    email: internalEmail,
     password: input.password,
     email_confirm: true,
     user_metadata: {
+      carebridge_id: carebridgeId,
       full_name: input.full_name,
       role: assignedRole,
     },
   });
 
   if (createError || !created.user) {
-    const msg = createError?.message?.toLowerCase() ?? '';
-    if (msg.includes('already') || msg.includes('exists') || msg.includes('registered')) {
-      throw new ConflictError('An account with this email already exists', 'EMAIL_EXISTS');
-    }
     throw new BadRequestError(createError?.message || 'Unable to register user');
   }
 
@@ -65,15 +87,15 @@ export async function registerUser(
     .from('profiles')
     .insert({
       id: userId,
+      carebridge_id: carebridgeId,
       full_name: input.full_name,
-      email: input.email.toLowerCase(),
+      email: internalEmail,
       role: assignedRole,
     })
-    .select('id, full_name, email, role, created_at, updated_at')
-    .single<Profile>();
+    .select('id, carebridge_id, full_name, role, created_at, updated_at')
+    .single<Omit<Profile, 'email'>>();
 
   if (profileError || !profile) {
-    // Roll back auth user to avoid orphaned accounts
     await supabaseAdmin.auth.admin.deleteUser(userId);
     throw new BadRequestError('Failed to initialize user profile');
   }
@@ -85,10 +107,9 @@ export async function registerUser(
     resourceId: profile.id,
   });
 
-  // Sign in to return a valid session token
   const userClient = createSupabaseUserClient();
   const { data: signInData, error: signInError } = await userClient.auth.signInWithPassword({
-    email: input.email,
+    email: internalEmail,
     password: input.password,
   });
 
@@ -96,7 +117,7 @@ export async function registerUser(
     return {
       user: {
         id: profile.id,
-        email: profile.email,
+        carebridge_id: profile.carebridge_id,
         full_name: profile.full_name,
         role: profile.role,
       },
@@ -107,7 +128,7 @@ export async function registerUser(
   return {
     user: {
       id: profile.id,
-      email: profile.email,
+      carebridge_id: profile.carebridge_id,
       full_name: profile.full_name,
       role: profile.role,
     },
@@ -120,24 +141,28 @@ export async function registerUser(
 }
 
 export async function loginUser(input: LoginInput) {
+  const normalizedId = input.carebridge_id.trim().toUpperCase();
+
+  // Server-side mapping: CareBridge ID -> internal Supabase Auth email
+  const { data: profile, error: profileError } = await supabaseAdmin
+    .from('profiles')
+    .select('id, carebridge_id, full_name, email, role')
+    .eq('carebridge_id', normalizedId)
+    .maybeSingle<Pick<Profile, 'id' | 'carebridge_id' | 'full_name' | 'role'> & { email: string }>();
+
+  // Never reveal whether a particular CareBridge ID exists
+  if (profileError || !profile?.email) {
+    throw new UnauthorizedError('Invalid CareBridge ID or password', 'INVALID_CREDENTIALS');
+  }
+
   const userClient = createSupabaseUserClient();
   const { data, error } = await userClient.auth.signInWithPassword({
-    email: input.email,
+    email: profile.email,
     password: input.password,
   });
 
   if (error || !data.user || !data.session) {
-    throw new UnauthorizedError('Invalid email or password', 'INVALID_CREDENTIALS');
-  }
-
-  const { data: profile, error: profileError } = await supabaseAdmin
-    .from('profiles')
-    .select('id, full_name, email, role, created_at, updated_at')
-    .eq('id', data.user.id)
-    .single<Profile>();
-
-  if (profileError || !profile) {
-    throw new UnauthorizedError('User profile not found', 'PROFILE_NOT_FOUND');
+    throw new UnauthorizedError('Invalid CareBridge ID or password', 'INVALID_CREDENTIALS');
   }
 
   await recordAuditLog({
@@ -150,7 +175,7 @@ export async function loginUser(input: LoginInput) {
   return {
     user: {
       id: profile.id,
-      email: profile.email,
+      carebridge_id: profile.carebridge_id,
       full_name: profile.full_name,
       role: profile.role,
     },

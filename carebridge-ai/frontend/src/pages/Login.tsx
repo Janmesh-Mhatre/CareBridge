@@ -3,13 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import Notice from '../components/Notice';
 import { ApiError } from '../services/api';
-import type { Role } from '../types';
 
 export default function Login() {
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [role, setRole] = useState<Role>('patient');
+  const [carebridgeId, setCarebridgeId] = useState('');
   const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -27,12 +25,13 @@ export default function Login() {
     e.preventDefault();
     setError('');
 
-    if (!email.trim() || !pw || (mode === 'register' && !fullName.trim())) {
-      setError(
-        mode === 'register'
-          ? 'Enter your full name, email, and password (min 8 characters).'
-          : 'Enter your email and password.'
-      );
+    if (mode === 'login') {
+      if (!carebridgeId.trim() || !pw) {
+        setError('Enter your CareBridge ID and password.');
+        return;
+      }
+    } else if (!fullName.trim() || !pw) {
+      setError('Enter your full name and password (min 8 characters).');
       return;
     }
 
@@ -40,8 +39,8 @@ export default function Login() {
     try {
       const authenticated =
         mode === 'register'
-          ? await register(email.trim(), pw, fullName.trim())
-          : await signIn(email.trim(), pw);
+          ? await register(fullName.trim(), pw)
+          : await signIn(carebridgeId.trim().toUpperCase(), pw);
 
       nav(authenticated.role === 'doctor' ? '/doctor' : '/patient');
     } catch (err) {
@@ -61,53 +60,31 @@ export default function Login() {
         <div className="wordmark">CareBridge</div>
         <h1>{mode === 'login' ? 'Sign in' : 'Create patient account'}</h1>
 
-        {mode === 'login' && (
-          <fieldset className="segmented">
-            <legend className="sr-only">Sign in as</legend>
-            {(['patient', 'doctor'] as Role[]).map((r) => (
-              <label key={r}>
-                <input
-                  className="sr-only"
-                  type="radio"
-                  name="role"
-                  checked={role === r}
-                  onChange={() => {
-                    setRole(r);
-                    setError('');
-                  }}
-                />
-                <span>{r === 'patient' ? 'Patient' : 'Doctor'}</span>
-              </label>
-            ))}
-          </fieldset>
-        )}
-
         {error && <Notice kind="validation">{error}</Notice>}
 
-        {mode === 'register' && (
+        {mode === 'login' ? (
+          <div className="field">
+            <label htmlFor="cbid">CareBridge ID</label>
+            <input
+              id="cbid"
+              value={carebridgeId}
+              onChange={(e) => setCarebridgeId(e.target.value)}
+              placeholder="e.g. CB-DOC-1001 or CB-PAT-2001"
+              autoComplete="username"
+            />
+          </div>
+        ) : (
           <div className="field">
             <label htmlFor="fullname">Full name</label>
             <input
               id="fullname"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              placeholder="e.g. Alex Rivera"
+              placeholder="e.g. Rahul Verma"
               autoComplete="name"
             />
           </div>
         )}
-
-        <div className="field">
-          <label htmlFor="email">Email</label>
-          <input
-            id="email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder={role === 'patient' ? 'patient@example.com' : 'doctor@example.com'}
-            autoComplete="email"
-          />
-        </div>
 
         <div className="field">
           <label htmlFor="pw">Password</label>
@@ -124,7 +101,7 @@ export default function Login() {
           {submitting
             ? 'Please wait…'
             : mode === 'login'
-              ? 'Sign in'
+              ? 'Login'
               : 'Create account'}
         </button>
 
@@ -135,7 +112,6 @@ export default function Login() {
               className="link-btn"
               onClick={() => {
                 setMode('register');
-                setRole('patient');
                 setError('');
               }}
             >
@@ -155,7 +131,7 @@ export default function Login() {
               setError('');
             }}
           >
-            Already have an account? Sign in
+            Already have a CareBridge ID? Login
           </button>
         )}
 

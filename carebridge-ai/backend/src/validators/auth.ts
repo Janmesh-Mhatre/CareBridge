@@ -1,21 +1,26 @@
 import { z } from 'zod';
 
+const CAREBRIDGE_ID_REGEX = /^CB-(DOC|PAT)-\d{4,}$/i;
+
 export const registerSchema = z.object({
-  email: z.string().trim().email('Valid email is required').max(255),
-  password: z
-    .string()
-    .min(8, 'Password must be at least 8 characters')
-    .max(128, 'Password must not exceed 128 characters'),
   full_name: z
     .string()
     .trim()
     .min(2, 'Full name must be at least 2 characters')
     .max(120, 'Full name must not exceed 120 characters'),
+  password: z
+    .string()
+    .min(8, 'Password must be at least 8 characters')
+    .max(128, 'Password must not exceed 128 characters'),
   role: z.enum(['patient', 'doctor']).optional().default('patient'),
 });
 
 export const loginSchema = z.object({
-  email: z.string().trim().email('Valid email is required'),
+  carebridge_id: z
+    .string()
+    .trim()
+    .regex(CAREBRIDGE_ID_REGEX, 'Enter a valid CareBridge ID (e.g. CB-DOC-1001 or CB-PAT-2001)')
+    .transform((val) => val.toUpperCase()),
   password: z.string().min(1, 'Password is required'),
 });
 

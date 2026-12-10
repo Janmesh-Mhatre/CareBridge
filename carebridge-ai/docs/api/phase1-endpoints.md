@@ -8,10 +8,10 @@ All protected endpoints require `Authorization: Bearer <access_token>`.
 - `GET /health` — Returns `{ status: "ok", service: "carebridge-backend" }`.
 
 ## Authentication
-- `POST /auth/register` — Registers a user.
-  - Body: `{ email, password, full_name, role? }`
+- `POST /auth/register` — Registers a user and auto-generates a unique CareBridge ID (`CB-PAT-XXXX` for patients, `CB-DOC-XXXX` for doctors).
+  - Body: `{ full_name, password, role? }`
   - Self-registration defaults to `patient`. Creating a `doctor` account requires header `x-doctor-provision-secret` matching `DOCTOR_PROVISION_SECRET`.
-- `POST /auth/login` — Authenticates with `{ email, password }` and returns `{ user, session }`.
+- `POST /auth/login` — Authenticates with `{ carebridge_id, password }` and returns `{ user, session }` (never exposing internal email). Returns a generic `401` on any invalid credential or unknown ID.
 - `POST /auth/logout` *(Auth)* — Signs out the current session and records an audit log.
 - `GET /auth/me` *(Auth)* — Validates token and returns `{ user }`.
 

@@ -2,15 +2,18 @@
 
 ## Authentication Flow
 
-1. **Registration (`POST /api/auth/register`)**:
-   - Request body is validated with Zod (`email`, `password` >= 8 chars, `full_name`).
+1. **CareBridge ID Generation & Registration (`POST /api/auth/register`)**:
+   - Request body is validated with Zod (`full_name`, `password` >= 8 chars).
    - By default, `role` is forced to `patient`.
    - Doctor registration is blocked (`403 DOCTOR_PROVISION_REQUIRED`) unless a valid `x-doctor-provision-secret` header is supplied and matches `DOCTOR_PROVISION_SECRET` using constant-time comparison (`timingSafeEqual`).
+   - Backend generates a permanent, unique CareBridge ID (`CB-PAT-XXXX` or `CB-DOC-XXXX`) and maps it to an internal Supabase Auth identity (`<carebridge_id>@auth.carebridge.local`) that is never exposed to users.
    - User is created in Supabase Auth via `supabaseAdmin.auth.admin.createUser`, followed by inserting a matching row in `public.profiles`.
-2. **Login (`POST /api/auth/login`)**:
+2. **CareBridge ID Login (`POST /api/auth/login`)**:
+   - Accepts `{ carebridge_id, password }`.
+   - Backend looks up the internal auth email for `carebridge_id` in `public.profiles` via `supabaseAdmin`.
    - Credentials are verified via Supabase Auth (`signInWithPassword`).
-   - Authoritative role and profile data are loaded from `public.profiles`.
-   - Returns `{ user, session }` containing the Supabase JWT `access_token`.
+   - Returns a generic `401 Invalid CareBridge ID or password` on any failure so CareBridge ID existence is never leaked.
+   - Returns `{ user: { id, carebridge_id, full_name, role }, session }` containing the Supabase JWT `access_token`.
 3. **Session Validation (`requireAuth` middleware)**:
    - Extracts `Authorization: Bearer <token>`.
    - Validates the JWT via `createSupabaseUserClient(token).auth.getUser(token)`.
