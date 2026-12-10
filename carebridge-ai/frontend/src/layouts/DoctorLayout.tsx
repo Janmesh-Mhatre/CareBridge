@@ -9,8 +9,14 @@ const NAV = [
 ];
 
 export default function DoctorLayout() {
-  const { signOut } = useAuth();
+  const { session, signOut } = useAuth();
   const nav = useNavigate();
+
+  async function handleSignOut() {
+    await signOut();
+    nav('/');
+  }
+
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -19,8 +25,8 @@ export default function DoctorLayout() {
           {NAV.map(([label, to]) => <NavLink key={to} to={to} end={to === '/doctor'}>{label}</NavLink>)}
         </nav>
         <div className="sidebar-foot">
-          <span>{doctor.name}</span>
-          <button className="link-btn" onClick={() => { signOut(); nav('/'); }}>Sign out</button>
+          <span>{session?.fullName || doctor.name}</span>
+          <button className="link-btn" onClick={handleSignOut}>Sign out</button>
         </div>
       </aside>
       <main className="main"><Outlet /></main>

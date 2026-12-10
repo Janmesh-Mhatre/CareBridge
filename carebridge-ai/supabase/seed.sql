@@ -1,1 +1,21 @@
--- Synthetic seed data goes here. UI-only stage: not implemented.
+-- CareBridge AI — Phase 1 Synthetic Seed Data
+-- Run this AFTER creating demo auth users in Supabase Auth (or via backend provisioning).
+-- All records below are 100% synthetic for development and demonstration only.
+
+-- Example: Once you have created synthetic users in auth.users and public.profiles
+-- (e.g. a doctor and a patient), you can link them and create a sample consultation:
+--
+-- INSERT INTO public.doctor_patient_relationships (doctor_id, patient_id, relationship_status)
+-- VALUES
+--   ('<DOCTOR_UUID>', '<PATIENT_UUID>', 'active')
+-- ON CONFLICT (doctor_id, patient_id) DO NOTHING;
+--
+-- INSERT INTO public.consultations (doctor_id, patient_id, consultation_date, consultation_notes, consultation_status)
+-- VALUES
+--   (
+--     '<DOCTOR_UUID>',
+--     '<PATIENT_UUID>',
+--     NOW() - INTERVAL '2 days',
+--     'Synthetic follow-up consultation: patient advised to continue prescribed regimen and monitor symptoms.',
+--     'completed'
+--   );

@@ -9,12 +9,18 @@ const NAV = [
 export default function PatientLayout() {
   const { signOut } = useAuth();
   const nav = useNavigate();
+
+  async function handleSignOut() {
+    await signOut();
+    nav('/');
+  }
+
   return (
     <div className="p-shell">
       <header className="p-top">
         <div className="p-top-inner">
           <div className="wordmark">CareBridge</div>
-          <button className="link-btn" onClick={() => { signOut(); nav('/'); }}>Sign out</button>
+          <button className="link-btn" onClick={handleSignOut}>Sign out</button>
         </div>
         <nav className="p-nav" aria-label="Patient portal">
           {NAV.map(([label, to]) => <NavLink key={to} to={to} end={to === '/patient'}>{label}</NavLink>)}

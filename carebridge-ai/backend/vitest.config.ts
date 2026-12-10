@@ -1,0 +1,16 @@
+import { defineConfig } from 'vitest/config';
+
+export default defineConfig({
+  test: {
+    environment: 'node',
+    include: ['../tests/backend/**/*.test.ts', 'src/**/*.test.ts'],
+    env: {
+      NODE_ENV: 'test',
+      SUPABASE_URL: 'https://example.supabase.co',
+      SUPABASE_ANON_KEY: 'test-anon-key',
+      SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
+      FRONTEND_URL: 'http://localhost:5173',
+      DOCTOR_PROVISION_SECRET: 'test-doctor-provision-secret-1234',
+    },
+  },
+});
