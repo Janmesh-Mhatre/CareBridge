@@ -1,0 +1,1 @@
+-- Synthetic seed data goes here. UI-only stage: not implemented.
