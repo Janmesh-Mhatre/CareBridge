@@ -138,16 +138,43 @@ async function seedRelationshipsAndConsultations(ids: Record<string, string>): P
       .limit(1);
 
     if (!existingConsult || existingConsult.length === 0) {
-      const { error: consultError } = await supabaseAdmin.from('consultations').insert({
-        doctor_id: doctorId,
-        patient_id: patientId,
-        consultation_date: new Date().toISOString(),
-        consultation_notes: pair.notes,
-        consultation_status: 'completed',
-      });
+      const { data: insertedConsult, error: consultError } = await supabaseAdmin
+        .from('consultations')
+        .insert({
+          doctor_id: doctorId,
+          patient_id: patientId,
+          consultation_date: new Date().toISOString(),
+          reason_for_visit: 'Routine post-visit follow-up',
+          consultation_notes: pair.notes,
+          consultation_status: 'completed',
+          patient_visible: true,
+        })
+        .select('id')
+        .single<{ id: string }>();
 
       if (consultError) {
         throw new Error(`Failed to seed consultation: ${consultError.message}`);
+      }
+
+      const { data: existingFollowUps } = await supabaseAdmin
+        .from('follow_ups')
+        .select('id')
+        .eq('doctor_id', doctorId)
+        .eq('patient_id', patientId)
+        .limit(1);
+
+      if (!existingFollowUps || existingFollowUps.length === 0) {
+        const dueDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+        await supabaseAdmin.from('follow_ups').insert({
+          consultation_id: insertedConsult.id,
+          doctor_id: doctorId,
+          patient_id: patientId,
+          title: 'Complete routine blood panel and review results',
+          instructions: 'Fasting blood test before next clinic review.',
+          due_date: dueDate,
+          status: 'pending',
+          patient_visible: true,
+        });
       }
     }
   }

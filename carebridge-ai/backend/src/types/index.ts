@@ -6,6 +6,8 @@ export type RelationshipStatus = 'active' | 'inactive' | 'pending';
 
 export type ConsultationStatus = 'scheduled' | 'completed' | 'cancelled';
 
+export type FollowUpStatus = 'pending' | 'in_progress' | 'overdue' | 'resolved';
+
 export interface Profile {
   id: string;
   carebridge_id: string;
@@ -29,8 +31,24 @@ export interface Consultation {
   doctor_id: string;
   patient_id: string;
   consultation_date: string;
+  reason_for_visit: string;
   consultation_notes: string;
   consultation_status: ConsultationStatus;
+  patient_visible: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FollowUp {
+  id: string;
+  consultation_id: string | null;
+  doctor_id: string;
+  patient_id: string;
+  title: string;
+  instructions: string;
+  due_date: string | null;
+  status: FollowUpStatus;
+  patient_visible: boolean;
   created_at: string;
   updated_at: string;
 }

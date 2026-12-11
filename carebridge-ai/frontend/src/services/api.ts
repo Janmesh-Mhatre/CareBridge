@@ -1,4 +1,4 @@
-import type { Role } from '../types';
+import type { FollowUpStatus, Role } from '../types';
 
 const API_BASE_URL =
   (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/+$/, '') ||
@@ -11,6 +11,82 @@ export interface AuthUser {
   full_name?: string;
   fullName?: string;
   role: Role;
+}
+
+export interface ProfileRecord {
+  id: string;
+  carebridge_id: string;
+  full_name: string;
+  role: Role;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DoctorPatientLink {
+  relationship_id: string;
+  relationship_status: 'active' | 'inactive' | 'pending';
+  linked_at: string;
+  patient: {
+    id: string;
+    carebridge_id: string;
+    full_name: string;
+    role: Role;
+  };
+}
+
+export interface PatientDoctorLink {
+  relationship_id: string;
+  relationship_status: 'active' | 'inactive' | 'pending';
+  linked_at: string;
+  doctor: {
+    id: string;
+    carebridge_id: string;
+    full_name: string;
+    role: Role;
+  };
+}
+
+export interface ConsultationRecord {
+  id: string;
+  doctor_id: string;
+  patient_id: string;
+  consultation_date: string;
+  reason_for_visit: string;
+  consultation_notes: string;
+  consultation_status: 'scheduled' | 'completed' | 'cancelled';
+  patient_visible: boolean;
+  created_at: string;
+  updated_at: string;
+  patient?: { id: string; carebridge_id: string; full_name: string } | null;
+  doctor?: { id: string; carebridge_id: string; full_name: string } | null;
+}
+
+export interface FollowUpRecord {
+  id: string;
+  consultation_id: string | null;
+  doctor_id: string;
+  patient_id: string;
+  title: string;
+  instructions: string;
+  due_date: string | null;
+  status: FollowUpStatus;
+  patient_visible: boolean;
+  created_at: string;
+  updated_at: string;
+  patient?: { id: string; carebridge_id: string; full_name: string } | null;
+  doctor?: { id: string; carebridge_id: string; full_name: string } | null;
+}
+
+export interface PatientDetailResponse {
+  patient: {
+    id: string;
+    carebridge_id: string;
+    full_name: string;
+    role: Role;
+    created_at: string;
+  };
+  consultations: ConsultationRecord[];
+  follow_ups: FollowUpRecord[];
 }
 
 export interface AuthResponse {
@@ -31,6 +107,12 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
   }
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null) {
+  unauthorizedHandler = handler;
 }
 
 async function request<T>(path: string, options: RequestInit = {}, token?: string): Promise<T> {
@@ -54,6 +136,9 @@ async function request<T>(path: string, options: RequestInit = {}, token?: strin
 
   const data = await res.json().catch(() => null);
   if (!res.ok) {
+    if (res.status === 401 && token && unauthorizedHandler) {
+      unauthorizedHandler();
+    }
     const message = data?.error?.message || `Request failed (${res.status})`;
     const code = data?.error?.code || 'API_ERROR';
     throw new ApiError(message, res.status, code);
@@ -88,6 +173,99 @@ export const authApi = {
 
 export const profileApi = {
   getMe(token: string) {
-    return request<{ profile: AuthUser }>('/profiles/me', { method: 'GET' }, token);
+    return request<{ profile: ProfileRecord }>('/profiles/me', { method: 'GET' }, token);
+  },
+  updateMe(token: string, full_name: string) {
+    return request<{ profile: ProfileRecord }>(
+      '/profiles/me',
+      { method: 'PATCH', body: JSON.stringify({ full_name }) },
+      token
+    );
+  },
+};
+
+export const doctorApi = {
+  getPatients(token: string, query?: string) {
+    const qs = query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+    return request<{ patients: DoctorPatientLink[] }>(`/doctor/patients${qs}`, { method: 'GET' }, token);
+  },
+  getPatientDetail(token: string, patientId: string) {
+    return request<PatientDetailResponse>(`/doctor/patients/${patientId}`, { method: 'GET' }, token);
+  },
+  getConsultations(token: string) {
+    return request<{ consultations: ConsultationRecord[] }>('/doctor/consultations', { method: 'GET' }, token);
+  },
+  createConsultation(
+    token: string,
+    payload: {
+      patient_id: string;
+      consultation_date: string;
+      reason_for_visit: string;
+      consultation_notes: string;
+      consultation_status: 'scheduled' | 'completed' | 'cancelled';
+      patient_visible: boolean;
+    }
+  ) {
+    return request<{ consultation: ConsultationRecord }>(
+      '/doctor/consultations',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+  getFollowUps(token: string) {
+    return request<{ follow_ups: FollowUpRecord[] }>('/doctor/follow-ups', { method: 'GET' }, token);
+  },
+  createFollowUp(
+    token: string,
+    payload: {
+      patient_id: string;
+      consultation_id?: string | null;
+      title: string;
+      instructions?: string;
+      due_date?: string | null;
+      status?: FollowUpStatus;
+      patient_visible?: boolean;
+    }
+  ) {
+    return request<{ follow_up: FollowUpRecord }>(
+      '/doctor/follow-ups',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+  updateFollowUp(
+    token: string,
+    followUpId: string,
+    payload: {
+      status?: FollowUpStatus;
+      due_date?: string | null;
+      instructions?: string;
+      patient_visible?: boolean;
+    }
+  ) {
+    return request<{ follow_up: FollowUpRecord }>(
+      `/doctor/follow-ups/${followUpId}`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+      token
+    );
+  },
+};
+
+export const patientApi = {
+  getDoctors(token: string) {
+    return request<{ doctors: PatientDoctorLink[] }>('/patient/doctors', { method: 'GET' }, token);
+  },
+  getConsultations(token: string) {
+    return request<{ consultations: ConsultationRecord[] }>('/patient/consultations', { method: 'GET' }, token);
+  },
+  getFollowUps(token: string) {
+    return request<{ follow_ups: FollowUpRecord[] }>('/patient/follow-ups', { method: 'GET' }, token);
+  },
+  markFollowUpDone(token: string, followUpId: string) {
+    return request<{ follow_up: FollowUpRecord }>(
+      `/patient/follow-ups/${followUpId}`,
+      { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) },
+      token
+    );
   },
 };

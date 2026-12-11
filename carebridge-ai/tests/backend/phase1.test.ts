@@ -46,6 +46,7 @@ const mockConsultations = [
     consultation_date: '2026-12-08T10:00:00.000Z',
     consultation_notes: 'Synthetic consultation for Rahul Verma.',
     consultation_status: 'completed',
+    patient_visible: true,
     created_at: '2026-12-08T10:00:00.000Z',
     updated_at: '2026-12-08T10:00:00.000Z',
   },

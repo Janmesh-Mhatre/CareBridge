@@ -2,12 +2,14 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
 const NAV = [
-  ['Overview', '/patient'], ['My Consultation', '/patient/consultation'], ['Care Instructions', '/patient/instructions'],
-  ['Follow-ups', '/patient/follow-ups'], ['Messages', '/patient/messages'],
+  ['Dashboard', '/patient'],
+  ['My Consultations', '/patient/consultation'],
+  ['Follow-ups', '/patient/follow-ups'],
+  ['Profile', '/patient/profile'],
 ];
 
 export default function PatientLayout() {
-  const { signOut } = useAuth();
+  const { session, signOut } = useAuth();
   const nav = useNavigate();
 
   async function handleSignOut() {
@@ -19,11 +21,18 @@ export default function PatientLayout() {
     <div className="p-shell">
       <header className="p-top">
         <div className="p-top-inner">
-          <div className="wordmark">CareBridge</div>
+          <div className="row">
+            <div className="wordmark">CareBridge</div>
+            {session && <span className="hint">{session.fullName} ({session.carebridgeId})</span>}
+          </div>
           <button className="link-btn" onClick={handleSignOut}>Sign out</button>
         </div>
         <nav className="p-nav" aria-label="Patient portal">
-          {NAV.map(([label, to]) => <NavLink key={to} to={to} end={to === '/patient'}>{label}</NavLink>)}
+          {NAV.map(([label, to]) => (
+            <NavLink key={to} to={to} end={to === '/patient'}>
+              {label}
+            </NavLink>
+          ))}
         </nav>
       </header>
       <main className="p-main"><Outlet /></main>

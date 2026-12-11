@@ -1,6 +1,8 @@
 import type { NextFunction, Response } from 'express';
 import * as doctorService from '../services/doctorService.js';
 import type { AuthenticatedRequest } from '../types/index.js';
+import type { CreateConsultationInput } from '../validators/consultation.js';
+import type { CreateFollowUpInput, DoctorUpdateFollowUpInput } from '../validators/followUp.js';
 
 export async function listPatients(
   req: AuthenticatedRequest,
@@ -8,8 +10,27 @@ export async function listPatients(
   next: NextFunction
 ): Promise<void> {
   try {
-    const patients = await doctorService.getDoctorPatients(req.user!.id, req.accessToken!);
+    const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+    const patients = await doctorService.getDoctorPatients(req.user!.id, req.accessToken!, q);
     res.status(200).json({ patients });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function getPatientDetail(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const patientId = String(req.params.patientId);
+    const detail = await doctorService.getDoctorPatientDetail(
+      req.user!.id,
+      patientId,
+      req.accessToken!
+    );
+    res.status(200).json(detail);
   } catch (err) {
     next(err);
   }
@@ -26,6 +47,75 @@ export async function listConsultations(
       req.accessToken!
     );
     res.status(200).json({ consultations });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createConsultation(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const input = req.body as CreateConsultationInput;
+    const consultation = await doctorService.createDoctorConsultation(
+      req.user!.id,
+      req.accessToken!,
+      input
+    );
+    res.status(201).json({ consultation });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function listFollowUps(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const follow_ups = await doctorService.getDoctorFollowUps(req.user!.id, req.accessToken!);
+    res.status(200).json({ follow_ups });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function createFollowUp(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const input = req.body as CreateFollowUpInput;
+    const follow_up = await doctorService.createDoctorFollowUp(
+      req.user!.id,
+      req.accessToken!,
+      input
+    );
+    res.status(201).json({ follow_up });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function updateFollowUp(
+  req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const followUpId = String(req.params.id);
+    const input = req.body as DoctorUpdateFollowUpInput;
+    const follow_up = await doctorService.updateDoctorFollowUp(
+      req.user!.id,
+      followUpId,
+      req.accessToken!,
+      input
+    );
+    res.status(200).json({ follow_up });
   } catch (err) {
     next(err);
   }

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { authApi, type AuthUser } from '../services/api';
+import { authApi, setUnauthorizedHandler, type AuthUser } from '../services/api';
 import type { Role } from '../types';
 
 const TOKEN_STORAGE_KEY = 'carebridge_access_token';
@@ -18,6 +18,7 @@ interface Auth {
   signIn: (carebridgeId: string, password: string) => Promise<Session>;
   register: (fullName: string, password: string) => Promise<Session>;
   signOut: () => Promise<void>;
+  updateFullName: (fullName: string) => void;
 }
 
 const Ctx = createContext<Auth | null>(null);
@@ -104,8 +105,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [session?.accessToken]);
 
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      sessionStorage.removeItem(TOKEN_STORAGE_KEY);
+      setSession(null);
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  const updateFullName = useCallback((fullName: string) => {
+    setSession((prev) => (prev ? { ...prev, fullName } : prev));
+  }, []);
+
   return (
-    <Ctx.Provider value={{ session, loading, signIn, register, signOut }}>
+    <Ctx.Provider value={{ session, loading, signIn, register, signOut, updateFullName }}>
       {children}
     </Ctx.Provider>
   );

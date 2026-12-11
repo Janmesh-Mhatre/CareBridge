@@ -1,32 +1,97 @@
-import { useState } from 'react';
-import { DEMO_PATIENT_REF, summaries } from '../../services/mockData';
+import { useEffect, useState } from 'react';
+import Notice from '../../components/Notice';
+import StatusBadge from '../../components/StatusBadge';
+import { useAuth } from '../../context/AuthContext';
+import { ApiError, patientApi, type ConsultationRecord } from '../../services/api';
 import { fmtDate } from '../../services/format';
 
 export default function MyConsultation() {
-  // Only clinician-approved, published summaries are ever shown to patients.
-  const mine = summaries.filter(s => s.patientRef === DEMO_PATIENT_REF && s.status === 'published');
-  const [selId, setSelId] = useState(mine[0]?.id);
-  const sel = mine.find(s => s.id === selId);
-  if (!sel) return <><h1>My Consultation</h1><p className="empty">Your doctor has not shared a summary yet.</p></>;
+  const { session } = useAuth();
+  const [consultations, setConsultations] = useState<ConsultationRecord[]>([]);
+  const [selId, setSelId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!session?.accessToken) return;
+    let cancelled = false;
+    setLoading(true);
+    setError('');
+
+    patientApi
+      .getConsultations(session.accessToken)
+      .then((res) => {
+        if (cancelled) return;
+        setConsultations(res.consultations);
+        if (res.consultations[0]) {
+          setSelId(res.consultations[0].id);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof ApiError ? err.message : 'Failed to load consultations.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [session?.accessToken]);
+
+  const sel = consultations.find((c) => c.id === selId) ?? consultations[0];
+
   return (
     <>
-      <div className="page-header"><div><h1>My Consultation</h1><p className="hint">{fmtDate(sel.date)}</p></div></div>
-      <section className="section">
-        <p className="approved-line">Approved by {sel.approvedBy} on {fmtDate(sel.approvedOn!)}</p>
-        <p className="lead">{sel.patientExplanation}</p>
-        {sel.checklist.length > 0 && <>
-          <h2>What to do next</h2>
-          <ul className="plain">{sel.checklist.map(c => <li key={c}>{c}</li>)}</ul>
-        </>}
-      </section>
-      {mine.length > 1 && (
+      <div className="page-header">
+        <div>
+          <h1>My Consultations</h1>
+          {sel && <p className="hint">{fmtDate(sel.consultation_date)}</p>}
+        </div>
+      </div>
+
+      {error && <Notice kind="error">{error}</Notice>}
+      {loading && <Notice kind="loading">Loading consultation history…</Notice>}
+
+      {!loading && !sel && (
+        <p className="empty">Your doctor has not shared any consultations yet.</p>
+      )}
+
+      {sel && (
+        <section className="section">
+          <div className="page-header tight">
+            <div>
+              <h2 style={{ marginBottom: '0.2rem' }}>{sel.reason_for_visit || 'Consultation'}</h2>
+              <p className="hint">
+                {sel.doctor ? `${sel.doctor.full_name} (${sel.doctor.carebridge_id}) · ` : ''}
+                {fmtDate(sel.consultation_date)}
+              </p>
+            </div>
+            <StatusBadge status={sel.consultation_status} />
+          </div>
+          <p className="lead">{sel.consultation_notes}</p>
+        </section>
+      )}
+
+      {consultations.length > 1 && (
         <section className="section">
           <h2>Previous consultations</h2>
           <ul className="list">
-            {mine.map(s => (
-              <li className="item" key={s.id}>
-                <span>{fmtDate(s.date)}</span>
-                {s.id === sel.id ? <span className="hint">Showing</span> : <button className="link-btn" onClick={() => setSelId(s.id)}>View summary</button>}
+            {consultations.map((c) => (
+              <li className="item" key={c.id}>
+                <div>
+                  <p className="item-title">{c.reason_for_visit || 'Consultation'}</p>
+                  <p className="hint">{fmtDate(c.consultation_date)}</p>
+                </div>
+                {c.id === sel?.id ? (
+                  <span className="hint">Showing</span>
+                ) : (
+                  <button className="link-btn" onClick={() => setSelId(c.id)}>
+                    View details
+                  </button>
+                )}
               </li>
             ))}
           </ul>

@@ -12,7 +12,9 @@ export async function getConsultationById(
 
   const { data, error } = await client
     .from('consultations')
-    .select('id, doctor_id, patient_id, consultation_date, consultation_notes, consultation_status, created_at, updated_at')
+    .select(
+      'id, doctor_id, patient_id, consultation_date, reason_for_visit, consultation_notes, consultation_status, patient_visible, created_at, updated_at'
+    )
     .eq('id', consultationId)
     .maybeSingle<Consultation>();
 
@@ -24,7 +26,7 @@ export async function getConsultationById(
   if (user.role === 'doctor' && data.doctor_id !== user.id) {
     throw new ForbiddenError('You are not authorized to view this consultation');
   }
-  if (user.role === 'patient' && data.patient_id !== user.id) {
+  if (user.role === 'patient' && (data.patient_id !== user.id || !data.patient_visible)) {
     throw new ForbiddenError('You are not authorized to view this consultation');
   }
 
