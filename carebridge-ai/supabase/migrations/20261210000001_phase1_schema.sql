@@ -242,3 +242,13 @@ CREATE POLICY "audit_logs_select_own"
   USING (actor_id = auth.uid());
 
 -- Note: INSERT on audit_logs is performed server-side via service_role.
+
+-- ============================================================================
+-- 4. Table Privileges
+-- ============================================================================
+GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+GRANT ALL ON TABLE public.profiles, public.doctor_patient_relationships, public.consultations, public.audit_logs TO service_role;
+GRANT SELECT, UPDATE ON TABLE public.profiles TO authenticated;
+GRANT SELECT ON TABLE public.doctor_patient_relationships TO authenticated;
+GRANT SELECT, INSERT, UPDATE ON TABLE public.consultations TO authenticated;
+GRANT SELECT ON TABLE public.audit_logs TO authenticated;
