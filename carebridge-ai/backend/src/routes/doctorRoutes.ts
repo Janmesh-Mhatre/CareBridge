@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import * as doctorController from '../controllers/doctorController.js';
+import * as requestController from '../controllers/requestController.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireRole } from '../middleware/authorize.js';
 import { validate } from '../middleware/validate.js';
@@ -41,5 +42,7 @@ router.patch(
   validate(doctorUpdateFollowUpSchema),
   doctorController.updateFollowUp
 );
+
+router.get('/requests', requestController.listDoctorRequests);
 
 export default router;

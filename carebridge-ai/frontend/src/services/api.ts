@@ -81,6 +81,52 @@ export interface ConsultationAiDraftRecord {
   consultation?: { id: string; consultation_date: string; reason_for_visit: string } | null;
 }
 
+export type RequestStatus = 'new' | 'in_progress' | 'answered' | 'resolved';
+
+export type RequestCategory =
+  | 'Consultation clarification'
+  | 'Instructions clarification'
+  | 'Follow-up question'
+  | 'Test/report-related question'
+  | 'Other';
+
+export interface RequestMessageRecord {
+  id: string;
+  request_id: string;
+  sender_id: string;
+  message: string;
+  created_at: string;
+  sender?: {
+    id: string;
+    carebridge_id: string;
+    full_name: string;
+    role: Role;
+  } | null;
+}
+
+export interface PatientRequestRecord {
+  id: string;
+  patient_id: string;
+  consultation_id: string | null;
+  subject: string;
+  category: RequestCategory;
+  status: RequestStatus;
+  assigned_to: string | null;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  patient?: { id: string; carebridge_id: string; full_name: string } | null;
+  assignee?: { id: string; carebridge_id: string; full_name: string } | null;
+  consultation?: { id: string; consultation_date: string; reason_for_visit: string } | null;
+  latest_message?: RequestMessageRecord | null;
+}
+
+export interface AssignableStaffMember {
+  id: string;
+  carebridge_id: string;
+  full_name: string;
+}
+
 export interface ApprovedConsultationSummary {
   consultation_id: string;
   main_concern: string;
@@ -377,6 +423,65 @@ export const aiApi = {
     return request<{ draft: ConsultationAiDraftRecord }>(
       `/consultations/${consultationId}/reject`,
       { method: 'POST', body: JSON.stringify(rejection_reason ? { rejection_reason } : {}) },
+      token
+    );
+  },
+};
+
+export const requestsApi = {
+  create(
+    token: string,
+    payload: {
+      subject: string;
+      category: RequestCategory;
+      consultation_id?: string | null;
+      message: string;
+    }
+  ) {
+    return request<{ request: PatientRequestRecord; messages: RequestMessageRecord[] }>(
+      '/requests',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+  listMy(token: string) {
+    return request<{ requests: PatientRequestRecord[] }>('/requests/my', { method: 'GET' }, token);
+  },
+  listDoctorInbox(token: string, status?: RequestStatus, q?: string) {
+    const params = new URLSearchParams();
+    if (status) params.set('status', status);
+    if (q?.trim()) params.set('q', q.trim());
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    return request<{
+      requests: PatientRequestRecord[];
+      assignable_staff: AssignableStaffMember[];
+    }>(`/doctor/requests${qs}`, { method: 'GET' }, token);
+  },
+  getById(token: string, requestId: string) {
+    return request<{ request: PatientRequestRecord; messages: RequestMessageRecord[] }>(
+      `/requests/${requestId}`,
+      { method: 'GET' },
+      token
+    );
+  },
+  sendMessage(token: string, requestId: string, message: string) {
+    return request<{ message: RequestMessageRecord; request: PatientRequestRecord }>(
+      `/requests/${requestId}/messages`,
+      { method: 'POST', body: JSON.stringify({ message }) },
+      token
+    );
+  },
+  updateStatus(token: string, requestId: string, status: RequestStatus) {
+    return request<{ request: PatientRequestRecord }>(
+      `/requests/${requestId}/status`,
+      { method: 'PATCH', body: JSON.stringify({ status }) },
+      token
+    );
+  },
+  assign(token: string, requestId: string, assigned_to: string | null) {
+    return request<{ request: PatientRequestRecord }>(
+      `/requests/${requestId}/assign`,
+      { method: 'PATCH', body: JSON.stringify({ assigned_to }) },
       token
     );
   },

@@ -6,6 +6,7 @@ const NAV = [
   ['Patients', '/doctor/patients'],
   ['Consultations', '/doctor/consultations'],
   ['AI Summaries', '/doctor/summaries'],
+  ['Communication Inbox', '/doctor/inbox'],
   ['Follow-ups', '/doctor/follow-ups'],
   ['Profile', '/doctor/profile'],
 ];

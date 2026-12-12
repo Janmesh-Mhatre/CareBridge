@@ -10,10 +10,12 @@ import Patients from './pages/doctor/Patients';
 import PatientDetail from './pages/doctor/PatientDetail';
 import Consultations from './pages/doctor/Consultations';
 import Summaries from './pages/doctor/Summaries';
+import Inbox from './pages/doctor/Inbox';
 import DoctorFollowUps from './pages/doctor/FollowUps';
 import Overview from './pages/patient/Overview';
 import MyConsultation from './pages/patient/MyConsultation';
 import PatientFollowUps from './pages/patient/FollowUps';
+import Messages from './pages/patient/Messages';
 
 export default function App() {
   return (
@@ -25,6 +27,7 @@ export default function App() {
         <Route path="patients/:patientId" element={<PatientDetail />} />
         <Route path="consultations" element={<Consultations />} />
         <Route path="summaries" element={<Summaries />} />
+        <Route path="inbox" element={<Inbox />} />
         <Route path="follow-ups" element={<DoctorFollowUps />} />
         <Route path="profile" element={<Profile />} />
       </Route>
@@ -32,6 +35,7 @@ export default function App() {
         <Route index element={<Overview />} />
         <Route path="consultation" element={<MyConsultation />} />
         <Route path="follow-ups" element={<PatientFollowUps />} />
+        <Route path="messages" element={<Messages />} />
         <Route path="profile" element={<Profile />} />
       </Route>
       <Route path="*" element={<NotFound />} />

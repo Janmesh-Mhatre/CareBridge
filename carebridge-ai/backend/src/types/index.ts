@@ -11,6 +11,15 @@ export type FollowUpStatus = 'pending' | 'in_progress' | 'overdue' | 'resolved';
 
 export type AiApprovalStatus = 'draft' | 'approved' | 'rejected';
 
+export type RequestStatus = 'new' | 'in_progress' | 'answered' | 'resolved';
+
+export type RequestCategory =
+  | 'Consultation clarification'
+  | 'Instructions clarification'
+  | 'Follow-up question'
+  | 'Test/report-related question'
+  | 'Other';
+
 export interface Profile {
   id: string;
   carebridge_id: string;
