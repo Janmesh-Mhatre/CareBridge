@@ -42,6 +42,7 @@ export default function MyConsultation() {
   }, [session?.accessToken]);
 
   const sel = consultations.find((c) => c.id === selId) ?? consultations[0];
+  const approved = sel?.approved_summary ?? null;
 
   return (
     <>
@@ -63,7 +64,9 @@ export default function MyConsultation() {
         <section className="section">
           <div className="page-header tight">
             <div>
-              <h2 style={{ marginBottom: '0.2rem' }}>{sel.reason_for_visit || 'Consultation'}</h2>
+              <h2 style={{ marginBottom: '0.2rem' }}>
+                {approved?.main_concern || sel.reason_for_visit || 'Consultation'}
+              </h2>
               <p className="hint">
                 {sel.doctor ? `${sel.doctor.full_name} (${sel.doctor.carebridge_id}) · ` : ''}
                 {fmtDate(sel.consultation_date)}
@@ -71,7 +74,48 @@ export default function MyConsultation() {
             </div>
             <StatusBadge status={sel.consultation_status} />
           </div>
-          <p className="lead">{sel.consultation_notes}</p>
+
+          {approved ? (
+            <>
+              <p className="approved-line">
+                AI-assisted summary approved by {approved.approver?.full_name ?? sel.doctor?.full_name ?? 'your doctor'} on{' '}
+                {fmtDate(approved.approved_at)}
+              </p>
+
+              <p className="lead">{approved.patient_friendly_explanation}</p>
+
+              <h2>Consultation summary</h2>
+              <p>{approved.consultation_summary}</p>
+
+              {approved.doctor_recorded_instructions.length > 0 && (
+                <>
+                  <h2 style={{ marginTop: '1rem' }}>Doctor-approved instructions</h2>
+                  <ul className="plain">
+                    {approved.doctor_recorded_instructions.map((item, idx) => (
+                      <li key={idx}>{item}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+
+              {approved.proposed_followups.length > 0 && (
+                <>
+                  <h2 style={{ marginTop: '1rem' }}>Approved follow-up checklist</h2>
+                  <ul className="plain">
+                    {approved.proposed_followups.map((f, idx) => (
+                      <li key={idx}>
+                        <strong>{f.action}</strong>
+                        {f.due_date ? ` (Due ${fmtDate(f.due_date)})` : ''}
+                        {f.description ? ` — ${f.description}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </>
+          ) : (
+            <p className="lead">{sel.consultation_notes}</p>
+          )}
         </section>
       )}
 
@@ -82,7 +126,9 @@ export default function MyConsultation() {
             {consultations.map((c) => (
               <li className="item" key={c.id}>
                 <div>
-                  <p className="item-title">{c.reason_for_visit || 'Consultation'}</p>
+                  <p className="item-title">
+                    {c.approved_summary?.main_concern || c.reason_for_visit || 'Consultation'}
+                  </p>
                   <p className="hint">{fmtDate(c.consultation_date)}</p>
                 </div>
                 {c.id === sel?.id ? (

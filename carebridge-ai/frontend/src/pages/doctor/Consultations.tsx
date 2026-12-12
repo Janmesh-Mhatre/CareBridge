@@ -6,6 +6,7 @@ import StatusBadge from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import {
   ApiError,
+  aiApi,
   doctorApi,
   type ConsultationRecord,
   type DoctorPatientLink,
@@ -22,7 +23,12 @@ export default function Consultations() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [notice, setNotice] = useState<{ kind: 'success' | 'validation' | 'error'; text: string } | null>(null);
+  const [generatingId, setGeneratingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    kind: 'success' | 'validation' | 'error' | 'loading';
+    text: string;
+    draftConsultationId?: string;
+  } | null>(null);
 
   const [form, setForm] = useState({
     patient_id: initialPatientId,
@@ -67,38 +73,44 @@ export default function Consultations() {
     };
   }, [session?.accessToken]);
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
-    if (!session?.accessToken) return;
-
+  async function saveConsultationOnly(): Promise<ConsultationRecord | null> {
+    if (!session?.accessToken) return null;
     if (!form.patient_id || !form.reason_for_visit.trim() || !form.consultation_notes.trim()) {
       setNotice({
         kind: 'validation',
         text: 'Select a patient and enter both reason for visit and consultation notes.',
       });
-      return;
+      return null;
     }
 
+    const { consultation } = await doctorApi.createConsultation(session.accessToken, {
+      patient_id: form.patient_id,
+      consultation_date: form.consultation_date,
+      reason_for_visit: form.reason_for_visit.trim(),
+      consultation_notes: form.consultation_notes.trim(),
+      consultation_status: form.consultation_status,
+      patient_visible: form.patient_visible,
+    });
+
+    setConsultations((prev) => [consultation, ...prev]);
+    setSelectedId(consultation.id);
+    setForm((prev) => ({
+      ...prev,
+      reason_for_visit: '',
+      consultation_notes: '',
+    }));
+    return consultation;
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
     setSubmitting(true);
     setNotice(null);
     try {
-      const { consultation } = await doctorApi.createConsultation(session.accessToken, {
-        patient_id: form.patient_id,
-        consultation_date: form.consultation_date,
-        reason_for_visit: form.reason_for_visit.trim(),
-        consultation_notes: form.consultation_notes.trim(),
-        consultation_status: form.consultation_status,
-        patient_visible: form.patient_visible,
-      });
-
-      setConsultations((prev) => [consultation, ...prev]);
-      setSelectedId(consultation.id);
-      setForm((prev) => ({
-        ...prev,
-        reason_for_visit: '',
-        consultation_notes: '',
-      }));
-      setNotice({ kind: 'success', text: 'Consultation record saved.' });
+      const saved = await saveConsultationOnly();
+      if (saved) {
+        setNotice({ kind: 'success', text: 'Consultation record saved.' });
+      }
     } catch (err) {
       setNotice({
         kind: 'error',
@@ -109,19 +121,84 @@ export default function Consultations() {
     }
   }
 
+  async function handleSaveAndGenerateAi() {
+    if (!session?.accessToken) return;
+    setSubmitting(true);
+    setNotice({ kind: 'loading', text: 'Saving consultation and generating AI summary draft…' });
+    try {
+      const saved = await saveConsultationOnly();
+      if (!saved) {
+        setSubmitting(false);
+        return;
+      }
+      await aiApi.generateSummary(session.accessToken, {
+        consultation_id: saved.id,
+        main_concern: saved.reason_for_visit,
+        consultation_notes: saved.consultation_notes,
+      });
+      setNotice({
+        kind: 'success',
+        text: 'AI summary draft generated and awaiting your review.',
+        draftConsultationId: saved.id,
+      });
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text: err instanceof ApiError ? err.message : 'Failed to generate AI summary.',
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleGenerateForExisting(consultation: ConsultationRecord) {
+    if (!session?.accessToken) return;
+    setGeneratingId(consultation.id);
+    setNotice({ kind: 'loading', text: 'Generating AI summary draft…' });
+    try {
+      await aiApi.generateSummary(session.accessToken, {
+        consultation_id: consultation.id,
+        main_concern: consultation.reason_for_visit,
+        consultation_notes: consultation.consultation_notes,
+      });
+      setNotice({
+        kind: 'success',
+        text: 'AI summary draft generated and awaiting your review.',
+        draftConsultationId: consultation.id,
+      });
+    } catch (err) {
+      setNotice({
+        kind: 'error',
+        text: err instanceof ApiError ? err.message : 'Failed to generate AI summary.',
+      });
+    } finally {
+      setGeneratingId(null);
+    }
+  }
+
   const selected = consultations.find((c) => c.id === selectedId) ?? consultations[0] ?? null;
 
   return (
     <>
       <PageHeader
         title="Consultations"
-        meta="Create consultation records and review consultation history for your assigned patients."
+        meta="Enter consultation notes and optionally generate an AI draft for clinician review."
       />
 
-      {notice && <Notice kind={notice.kind}>{notice.text}</Notice>}
+      {notice && (
+        <Notice kind={notice.kind}>
+          {notice.text}{' '}
+          {notice.draftConsultationId && (
+            <Link to={`/doctor/summaries?consultationId=${notice.draftConsultationId}`}>
+              Review in AI Summaries
+            </Link>
+          )}
+        </Notice>
+      )}
       {loading && <Notice kind="loading">Loading consultations…</Notice>}
 
       <section className="section">
+        <p className="source-tag">Clinician-entered</p>
         <h2>New consultation</h2>
         <form onSubmit={handleSubmit} noValidate>
           <div className="grid-2">
@@ -153,7 +230,7 @@ export default function Consultations() {
 
           <div className="grid-2">
             <div className="field">
-              <label htmlFor="c-reason">Reason for visit</label>
+              <label htmlFor="c-reason">Main concern / reason for visit</label>
               <input
                 id="c-reason"
                 value={form.reason_for_visit}
@@ -181,12 +258,12 @@ export default function Consultations() {
           </div>
 
           <div className="field">
-            <label htmlFor="c-notes">Consultation notes</label>
+            <label htmlFor="c-notes">Consultation notes, observations, and instructions</label>
             <textarea
               id="c-notes"
               value={form.consultation_notes}
               onChange={(e) => setForm({ ...form, consultation_notes: e.target.value })}
-              placeholder="Enter structured clinical observations, assessment, and next steps…"
+              placeholder="Enter clinical observations, instructions, and proposed next steps…"
             />
           </div>
 
@@ -202,9 +279,19 @@ export default function Consultations() {
             </label>
           </div>
 
-          <button className="btn" type="submit" disabled={submitting}>
-            {submitting ? 'Saving…' : 'Save consultation'}
-          </button>
+          <div className="row">
+            <button className="btn secondary" type="submit" disabled={submitting}>
+              {submitting ? 'Saving…' : 'Save consultation'}
+            </button>
+            <button
+              className="btn"
+              type="button"
+              onClick={handleSaveAndGenerateAi}
+              disabled={submitting}
+            >
+              Generate AI Summary
+            </button>
+          </div>
         </form>
       </section>
 
@@ -250,11 +337,22 @@ export default function Consultations() {
                   Visibility: {selected.patient_visible ? 'Available to patient' : 'Doctor-only'}
                 </p>
                 <div className="row" style={{ marginTop: '0.75rem' }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => handleGenerateForExisting(selected)}
+                    disabled={generatingId === selected.id}
+                  >
+                    {generatingId === selected.id ? 'Generating…' : 'Generate AI Summary'}
+                  </button>
+                  <Link
+                    className="btn secondary"
+                    to={`/doctor/summaries?consultationId=${selected.id}`}
+                  >
+                    Review AI Draft
+                  </Link>
                   <Link className="btn secondary" to={`/doctor/patients/${selected.patient_id}`}>
                     Open patient profile
-                  </Link>
-                  <Link className="btn secondary" to="/doctor/follow-ups">
-                    Manage follow-ups
                   </Link>
                 </div>
               </div>

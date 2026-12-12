@@ -57,7 +57,41 @@ export async function getPatientConsultations(patientId: string, accessToken: st
     resourceType: 'consultation',
   });
 
-  return data ?? [];
+  const list = data ?? [];
+  if (list.length === 0) return [];
+
+  const consultationIds = list.map((c) => c.id);
+  const { data: approvedDrafts } = await client
+    .from('consultation_ai_drafts')
+    .select(
+      `
+      consultation_id,
+      main_concern,
+      consultation_summary,
+      doctor_recorded_instructions,
+      patient_friendly_explanation,
+      proposed_followups,
+      approval_status,
+      approved_at,
+      approver:profiles!consultation_ai_drafts_approved_by_fkey (
+        full_name,
+        carebridge_id
+      )
+    `
+    )
+    .in('consultation_id', consultationIds)
+    .eq('patient_id', patientId)
+    .eq('approval_status', 'approved');
+
+  const summaryByConsult = new Map<string, Record<string, unknown>>();
+  for (const row of approvedDrafts ?? []) {
+    summaryByConsult.set(String((row as { consultation_id: string }).consultation_id), row as Record<string, unknown>);
+  }
+
+  return list.map((c) => ({
+    ...c,
+    approved_summary: summaryByConsult.get(c.id) ?? null,
+  }));
 }
 
 export async function getPatientDoctors(patientId: string, accessToken: string) {

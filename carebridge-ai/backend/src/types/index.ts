@@ -1,4 +1,5 @@
 import type { Request } from 'express';
+import type { ProposedFollowUp } from '../validators/ai.js';
 
 export type Role = 'doctor' | 'patient';
 
@@ -7,6 +8,8 @@ export type RelationshipStatus = 'active' | 'inactive' | 'pending';
 export type ConsultationStatus = 'scheduled' | 'completed' | 'cancelled';
 
 export type FollowUpStatus = 'pending' | 'in_progress' | 'overdue' | 'resolved';
+
+export type AiApprovalStatus = 'draft' | 'approved' | 'rejected';
 
 export interface Profile {
   id: string;
@@ -35,6 +38,33 @@ export interface Consultation {
   consultation_notes: string;
   consultation_status: ConsultationStatus;
   patient_visible: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ConsultationAiDraft {
+  id: string;
+  consultation_id: string;
+  doctor_id: string;
+  patient_id: string;
+  main_concern: string;
+  consultation_summary: string;
+  recorded_observations: string[];
+  doctor_recorded_instructions: string[];
+  patient_friendly_explanation: string;
+  proposed_followups: ProposedFollowUp[];
+  missing_information: string[];
+  uncertainties: string[];
+  ai_model: string;
+  generated_at: string;
+  last_edited_by: string | null;
+  last_edited_at: string | null;
+  approval_status: AiApprovalStatus;
+  approved_by: string | null;
+  approved_at: string | null;
+  rejected_by: string | null;
+  rejected_at: string | null;
+  rejection_reason: string | null;
   created_at: string;
   updated_at: string;
 }

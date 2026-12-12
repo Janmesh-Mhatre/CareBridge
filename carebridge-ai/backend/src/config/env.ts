@@ -21,6 +21,9 @@ const envSchema = z.object({
   DOCTOR_PROVISION_SECRET: z.string().min(16).optional(),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+  GROQ_API_KEY: z.string().min(1).optional(),
+  GROQ_MODEL: z.string().min(1).default('llama-3.3-70b-versatile'),
+  GROQ_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),
 });
 
 const parsed = envSchema.safeParse(process.env);

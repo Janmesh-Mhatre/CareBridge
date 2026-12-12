@@ -46,6 +46,7 @@ function makeQueryBuilder(table: string, accessToken?: string) {
       filters[col] = val;
       return builder;
     },
+    in: () => builder,
     order: () => builder,
     limit: () => builder,
     returns: () => execute(),

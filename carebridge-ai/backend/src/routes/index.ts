@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import aiRoutes from './aiRoutes.js';
 import authRoutes from './authRoutes.js';
 import consultationRoutes from './consultationRoutes.js';
 import doctorRoutes from './doctorRoutes.js';
@@ -11,6 +12,7 @@ router.get('/health', (_req, res) => {
   res.status(200).json({ status: 'ok', service: 'carebridge-backend' });
 });
 
+router.use('/ai', aiRoutes);
 router.use('/auth', authRoutes);
 router.use('/profiles', profileRoutes);
 router.use('/doctor', doctorRoutes);

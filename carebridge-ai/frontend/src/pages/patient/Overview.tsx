@@ -101,12 +101,24 @@ export default function Overview() {
                 {fmtDate(latest.consultation_date)}
                 {latest.doctor ? ` · ${latest.doctor.full_name} (${latest.doctor.carebridge_id})` : ''}
               </p>
-              {latest.reason_for_visit && (
-                <p className="item-title" style={{ marginTop: '0.4rem' }}>
-                  {latest.reason_for_visit}
-                </p>
+              {latest.approved_summary ? (
+                <>
+                  <p className="approved-line" style={{ marginTop: '0.4rem' }}>
+                    Approved by {latest.approved_summary.approver?.full_name ?? latest.doctor?.full_name ?? 'your doctor'} on{' '}
+                    {fmtDate(latest.approved_summary.approved_at)}
+                  </p>
+                  <p>{latest.approved_summary.patient_friendly_explanation}</p>
+                </>
+              ) : (
+                <>
+                  {latest.reason_for_visit && (
+                    <p className="item-title" style={{ marginTop: '0.4rem' }}>
+                      {latest.reason_for_visit}
+                    </p>
+                  )}
+                  <p>{latest.consultation_notes}</p>
+                </>
               )}
-              <p>{latest.consultation_notes}</p>
               <Link to="/patient/consultation">View consultation history</Link>
             </>
           )

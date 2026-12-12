@@ -46,6 +46,53 @@ export interface PatientDoctorLink {
   };
 }
 
+export interface ProposedFollowUp {
+  action: string;
+  due_date: string | null;
+  description: string;
+}
+
+export type AiApprovalStatus = 'draft' | 'approved' | 'rejected';
+
+export interface ConsultationAiDraftRecord {
+  id: string;
+  consultation_id: string;
+  doctor_id: string;
+  patient_id: string;
+  main_concern: string;
+  consultation_summary: string;
+  recorded_observations: string[];
+  doctor_recorded_instructions: string[];
+  patient_friendly_explanation: string;
+  proposed_followups: ProposedFollowUp[];
+  missing_information: string[];
+  uncertainties: string[];
+  ai_model: string;
+  generated_at: string;
+  last_edited_by: string | null;
+  last_edited_at: string | null;
+  approval_status: AiApprovalStatus;
+  approved_by: string | null;
+  approved_at: string | null;
+  rejected_by: string | null;
+  rejected_at: string | null;
+  rejection_reason: string | null;
+  patient?: { id: string; carebridge_id: string; full_name: string } | null;
+  consultation?: { id: string; consultation_date: string; reason_for_visit: string } | null;
+}
+
+export interface ApprovedConsultationSummary {
+  consultation_id: string;
+  main_concern: string;
+  consultation_summary: string;
+  doctor_recorded_instructions: string[];
+  patient_friendly_explanation: string;
+  proposed_followups: ProposedFollowUp[];
+  approval_status: 'approved';
+  approved_at: string;
+  approver?: { full_name: string; carebridge_id: string } | null;
+}
+
 export interface ConsultationRecord {
   id: string;
   doctor_id: string;
@@ -59,6 +106,7 @@ export interface ConsultationRecord {
   updated_at: string;
   patient?: { id: string; carebridge_id: string; full_name: string } | null;
   doctor?: { id: string; carebridge_id: string; full_name: string } | null;
+  approved_summary?: ApprovedConsultationSummary | null;
 }
 
 export interface FollowUpRecord {
@@ -265,6 +313,70 @@ export const patientApi = {
     return request<{ follow_up: FollowUpRecord }>(
       `/patient/follow-ups/${followUpId}`,
       { method: 'PATCH', body: JSON.stringify({ status: 'resolved' }) },
+      token
+    );
+  },
+};
+
+export const aiApi = {
+  generateSummary(
+    token: string,
+    payload: {
+      consultation_id: string;
+      main_concern?: string;
+      consultation_notes?: string;
+      observations?: string;
+      instructions?: string;
+      next_steps?: string;
+    }
+  ) {
+    return request<{ draft: ConsultationAiDraftRecord }>(
+      '/ai/generate-summary',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+  listDrafts(token: string) {
+    return request<{ drafts: ConsultationAiDraftRecord[] }>('/ai/drafts', { method: 'GET' }, token);
+  },
+  getDraft(token: string, consultationId: string) {
+    return request<{ draft: ConsultationAiDraftRecord }>(
+      `/consultations/${consultationId}/draft`,
+      { method: 'GET' },
+      token
+    );
+  },
+  updateDraft(
+    token: string,
+    consultationId: string,
+    payload: {
+      main_concern: string;
+      consultation_summary: string;
+      recorded_observations: string[];
+      doctor_recorded_instructions: string[];
+      patient_friendly_explanation: string;
+      proposed_followups: ProposedFollowUp[];
+      missing_information?: string[];
+      uncertainties?: string[];
+    }
+  ) {
+    return request<{ draft: ConsultationAiDraftRecord }>(
+      `/consultations/${consultationId}/draft`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+      token
+    );
+  },
+  approveDraft(token: string, consultationId: string) {
+    return request<{ draft: ConsultationAiDraftRecord }>(
+      `/consultations/${consultationId}/approve`,
+      { method: 'POST' },
+      token
+    );
+  },
+  rejectDraft(token: string, consultationId: string, rejection_reason?: string) {
+    return request<{ draft: ConsultationAiDraftRecord }>(
+      `/consultations/${consultationId}/reject`,
+      { method: 'POST', body: JSON.stringify(rejection_reason ? { rejection_reason } : {}) },
       token
     );
   },

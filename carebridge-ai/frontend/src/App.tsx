@@ -9,6 +9,7 @@ import Dashboard from './pages/doctor/Dashboard';
 import Patients from './pages/doctor/Patients';
 import PatientDetail from './pages/doctor/PatientDetail';
 import Consultations from './pages/doctor/Consultations';
+import Summaries from './pages/doctor/Summaries';
 import DoctorFollowUps from './pages/doctor/FollowUps';
 import Overview from './pages/patient/Overview';
 import MyConsultation from './pages/patient/MyConsultation';
@@ -23,6 +24,7 @@ export default function App() {
         <Route path="patients" element={<Patients />} />
         <Route path="patients/:patientId" element={<PatientDetail />} />
         <Route path="consultations" element={<Consultations />} />
+        <Route path="summaries" element={<Summaries />} />
         <Route path="follow-ups" element={<DoctorFollowUps />} />
         <Route path="profile" element={<Profile />} />
       </Route>
