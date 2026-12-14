@@ -43,6 +43,8 @@ router.patch(
   doctorController.updateFollowUp
 );
 
+router.post('/follow-ups/sync-retry', doctorController.retryJiraSync);
+
 router.get('/requests', requestController.listDoctorRequests);
 
 export default router;

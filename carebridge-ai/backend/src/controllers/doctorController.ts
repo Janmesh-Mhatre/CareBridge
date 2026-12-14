@@ -1,4 +1,5 @@
 import type { NextFunction, Response } from 'express';
+import { retryFailedJiraSyncs } from '../integrations/atlassian/jiraService.js';
 import * as doctorService from '../services/doctorService.js';
 import type { AuthenticatedRequest } from '../types/index.js';
 import type { CreateConsultationInput } from '../validators/consultation.js';
@@ -116,6 +117,19 @@ export async function updateFollowUp(
       input
     );
     res.status(200).json({ follow_up });
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function retryJiraSync(
+  _req: AuthenticatedRequest,
+  res: Response,
+  next: NextFunction
+): Promise<void> {
+  try {
+    const result = await retryFailedJiraSyncs();
+    res.status(200).json(result);
   } catch (err) {
     next(err);
   }

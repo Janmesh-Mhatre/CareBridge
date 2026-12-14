@@ -24,6 +24,23 @@ const envSchema = z.object({
   GROQ_API_KEY: z.string().min(1).optional(),
   GROQ_MODEL: z.string().min(1).default('openai/gpt-oss-120b'),
   GROQ_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),
+  ATLASSIAN_SITE_URL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().url('ATLASSIAN_SITE_URL must be a valid URL').optional()
+  ),
+  ATLASSIAN_USER_EMAIL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().email('ATLASSIAN_USER_EMAIL must be a valid email').optional()
+  ),
+  ATLASSIAN_API_TOKEN: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(1).optional()
+  ),
+  JIRA_PROJECT_KEY: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(1).default('CBF')
+  ),
+  JIRA_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
 });
 
 const parsed = envSchema.safeParse(process.env);

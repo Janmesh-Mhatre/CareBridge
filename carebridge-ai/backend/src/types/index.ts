@@ -20,6 +20,23 @@ export type RequestCategory =
   | 'Test/report-related question'
   | 'Other';
 
+export type SyncStatus = 'pending' | 'synced' | 'failed';
+
+export interface AtlassianSyncLink {
+  id: string;
+  resource_type: 'follow_up';
+  resource_id: string;
+  atlassian_product: 'jira';
+  external_id: string | null;
+  external_key: string | null;
+  sync_status: SyncStatus;
+  retry_count: number;
+  last_synced_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Profile {
   id: string;
   carebridge_id: string;

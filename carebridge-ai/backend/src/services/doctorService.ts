@@ -1,4 +1,5 @@
 import { createSupabaseUserClient } from '../config/supabase.js';
+import { syncFollowUpToJira } from '../integrations/atlassian/jiraService.js';
 import type { Consultation, DoctorPatientRelationship, FollowUp, Profile } from '../types/index.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 import type { CreateConsultationInput } from '../validators/consultation.js';
@@ -344,6 +345,8 @@ export async function createDoctorFollowUp(
     resourceId: data.id,
   });
 
+  await syncFollowUpToJira(data.id);
+
   return data;
 }
 
@@ -405,6 +408,8 @@ export async function updateDoctorFollowUp(
     resourceType: 'follow_up',
     resourceId: data.id,
   });
+
+  await syncFollowUpToJira(data.id);
 
   return data;
 }

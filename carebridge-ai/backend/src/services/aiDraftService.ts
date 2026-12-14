@@ -1,5 +1,6 @@
 import { generateStructuredConsultationDraft } from '../ai/groqService.js';
 import { createSupabaseUserClient } from '../config/supabase.js';
+import { syncFollowUpToJira } from '../integrations/atlassian/jiraService.js';
 import type { Consultation, ConsultationAiDraft, Profile } from '../types/index.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 import type { GenerateSummaryRequest, UpdateDraftInput } from '../validators/ai.js';
@@ -347,7 +348,14 @@ export async function approveConsultationDraft(
         }));
 
       if (rows.length > 0) {
-        await client.from('follow_ups').insert(rows);
+        const { data: insertedFollowUps } = await client
+          .from('follow_ups')
+          .insert(rows)
+          .select('id');
+
+        for (const fu of insertedFollowUps ?? []) {
+          await syncFollowUpToJira(String((fu as { id: string }).id));
+        }
       }
     }
   }
