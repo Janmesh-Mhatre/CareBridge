@@ -135,6 +135,8 @@ function makeQueryBuilder(table: string) {
         .filter((f) => {
           if (filters.id && f.id !== filters.id) return false;
           if (filters.consultation_id && f.consultation_id !== filters.consultation_id) return false;
+          if (filters.patient_id && f.patient_id !== filters.patient_id) return false;
+          if (filters.patient_visible !== undefined && f.patient_visible !== filters.patient_visible) return false;
           return true;
         })
         .map((f) => ({
@@ -189,6 +191,7 @@ function makeMockClient() {
     auth: {
       getUser: async (token: string) => {
         if (token === 'token-doc1') return { data: { user: { id: DOC1_ID } }, error: null };
+        if (token === 'token-pat1') return { data: { user: { id: PAT1_ID } }, error: null };
         return { data: { user: null }, error: { message: 'Invalid JWT' } };
       },
     },
@@ -492,6 +495,79 @@ describe('CareBridge Phase 5A Jira Follow-up Integration', () => {
       expect(createCount).toBe(1);
       expect(syncLinks[0].sync_status).toBe('synced');
       expect(syncLinks[0].external_key).toBe('CBF-105');
+
+      // 3. Repeated retry does not create duplicate Jira issues
+      const secondRetry = await apiRequest('POST', '/api/doctor/follow-ups/sync-retry', {
+        token: 'token-doc1',
+      });
+      expect(secondRetry.status).toBe(200);
+      expect(secondRetry.body).toEqual({ attempted: 0, succeeded: 0, failed: 0 });
+      expect(createCount).toBe(1);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it('never creates Jira tasks on unapproved/rejected AI drafts or patient-side follow-up updates', async () => {
+    const jiraCalls: Array<{ url: string; method: string }> = [];
+    const realFetch = globalThis.fetch;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('atlassian.net')) {
+        jiraCalls.push({ url, method: init?.method ?? 'GET' });
+        return new Response(JSON.stringify({ id: '10999', key: 'CBF-999' }), { status: 201 });
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      // 1. Editing an AI draft does not trigger Jira
+      const editRes = await apiRequest('PUT', `/api/consultations/${CONSULT1_ID}/draft`, {
+        token: 'token-doc1',
+        body: {
+          main_concern: 'Hypertension review',
+          consultation_summary: 'Reviewed blood pressure readings.',
+          recorded_observations: ['BP 130/84 mmHg'],
+          doctor_recorded_instructions: ['Take prescribed medication daily'],
+          patient_friendly_explanation: 'Your blood pressure is slightly elevated.',
+          proposed_followups: [
+            { action: 'Repeat lipid profile blood test', due_date: '2026-12-21', description: 'Fasting' },
+          ],
+        },
+      });
+      expect(editRes.status).toBe(200);
+      expect(jiraCalls).toHaveLength(0);
+
+      // 2. Rejecting an AI draft does not trigger Jira
+      const rejectRes = await apiRequest('POST', `/api/consultations/${CONSULT1_ID}/reject`, {
+        token: 'token-doc1',
+        body: { rejection_reason: 'Needs revision' },
+      });
+      expect(rejectRes.status).toBe(200);
+      expect(jiraCalls).toHaveLength(0);
+      expect(syncLinks).toHaveLength(0);
+
+      // 3. Patient marking their own visible follow-up resolved does not create a Jira task
+      followUps.push({
+        id: '77777777-7777-4777-8777-000000000088',
+        consultation_id: CONSULT1_ID,
+        doctor_id: DOC1_ID,
+        patient_id: PAT1_ID,
+        title: 'Take prescribed medication',
+        instructions: 'Daily',
+        due_date: '2026-12-21',
+        status: 'pending',
+        patient_visible: true,
+      });
+
+      const patUpdate = await apiRequest(
+        'PATCH',
+        '/api/patient/follow-ups/77777777-7777-4777-8777-000000000088',
+        { token: 'token-pat1', body: { status: 'resolved' } }
+      );
+      expect(patUpdate.status).toBe(200);
+      expect(jiraCalls).toHaveLength(0);
     } finally {
       globalThis.fetch = realFetch;
     }

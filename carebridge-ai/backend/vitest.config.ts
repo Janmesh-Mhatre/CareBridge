@@ -11,6 +11,10 @@ export default defineConfig({
       SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
       FRONTEND_URL: 'http://localhost:5173',
       DOCTOR_PROVISION_SECRET: 'test-doctor-provision-secret-1234',
+      GROQ_API_KEY: '',
+      ATLASSIAN_SITE_URL: '',
+      ATLASSIAN_USER_EMAIL: '',
+      ATLASSIAN_API_TOKEN: '',
     },
   },
 });

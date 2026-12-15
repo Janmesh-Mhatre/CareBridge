@@ -21,7 +21,10 @@ const envSchema = z.object({
   DOCTOR_PROVISION_SECRET: z.string().min(16).optional(),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(15 * 60 * 1000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
-  GROQ_API_KEY: z.string().min(1).optional(),
+  GROQ_API_KEY: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(1).optional()
+  ),
   GROQ_MODEL: z.string().min(1).default('openai/gpt-oss-120b'),
   GROQ_TIMEOUT_MS: z.coerce.number().int().positive().default(20000),
   ATLASSIAN_SITE_URL: z.preprocess(
