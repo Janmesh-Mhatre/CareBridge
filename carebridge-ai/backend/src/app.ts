@@ -7,11 +7,32 @@ import { apiRateLimiter } from './middleware/rateLimit.js';
 import apiRoutes from './routes/index.js';
 import { NotFoundError } from './utils/errors.js';
 
+function getAllowedOrigins(): Set<string> {
+  const origins = new Set<string>([env.FRONTEND_URL.replace(/\/+$/, '')]);
+  if (env.CORS_ORIGINS) {
+    for (const raw of env.CORS_ORIGINS.split(',')) {
+      const trimmed = raw.trim().replace(/\/+$/, '');
+      if (trimmed) origins.add(trimmed);
+    }
+  }
+  return origins;
+}
+
 export function createApp() {
   const app = express();
 
+  // Trust Vercel / reverse-proxy X-Forwarded-For headers for accurate rate limiting
+  app.set('trust proxy', 1);
+
+  const allowedOrigins = getAllowedOrigins();
   const corsOptions: CorsOptions = {
-    origin: env.FRONTEND_URL,
+    origin: (origin, callback) => {
+      if (!origin || allowedOrigins.has(origin.replace(/\/+$/, ''))) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error('Origin not allowed by CORS'));
+    },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'x-doctor-provision-secret'],
