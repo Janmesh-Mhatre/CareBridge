@@ -15,6 +15,10 @@ export default defineConfig({
       ATLASSIAN_SITE_URL: '',
       ATLASSIAN_USER_EMAIL: '',
       ATLASSIAN_API_TOKEN: '',
+      JSM_SERVICE_DESK_ID: '',
+      JSM_REQUEST_TYPE_ID: '',
+      CONFLUENCE_SPACE_KEY: 'CCK',
+      FORGE_SHARED_SECRET: 'test-forge-shared-secret-1234',
     },
   },
 });

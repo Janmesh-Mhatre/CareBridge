@@ -50,6 +50,7 @@ function makeQueryBuilder(table: string, accessToken?: string) {
       updatePayload = payload;
       return builder;
     },
+    upsert: () => builder,
     single: async () => {
       const res = await execute();
       if (Array.isArray(res.data)) {

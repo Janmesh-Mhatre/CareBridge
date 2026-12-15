@@ -121,6 +121,36 @@ export interface PatientRequestRecord {
   latest_message?: RequestMessageRecord | null;
 }
 
+export interface KnowledgePageSummary {
+  id: string;
+  title: string;
+  space_key: string;
+  version: number;
+  updated_at: string | null;
+  url: string;
+  audience: 'patient_and_doctor' | 'doctor_only';
+  source: string;
+}
+
+export interface KnowledgePageDetail extends KnowledgePageSummary {
+  content: string;
+}
+
+export interface DoctorOperationalBriefing {
+  provider_status: {
+    rovo_direct_api: boolean;
+    provider: string;
+    reason: string;
+  };
+  metrics: {
+    unanswered_requests: number;
+    requests_waiting_over_24h: number;
+    overdue_follow_ups: number;
+    pending_ai_approvals: number;
+  };
+  suggested_knowledge: KnowledgePageSummary[];
+}
+
 export interface AssignableStaffMember {
   id: string;
   carebridge_id: string;
@@ -484,5 +514,18 @@ export const requestsApi = {
       { method: 'PATCH', body: JSON.stringify({ assigned_to }) },
       token
     );
+  },
+};
+
+export const knowledgeApi = {
+  listPages(token: string, query?: string) {
+    const qs = query?.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+    return request<{ pages: KnowledgePageSummary[] }>(`/knowledge/pages${qs}`, { method: 'GET' }, token);
+  },
+  getPage(token: string, pageId: string) {
+    return request<{ page: KnowledgePageDetail }>(`/knowledge/pages/${pageId}`, { method: 'GET' }, token);
+  },
+  getDoctorBriefing(token: string) {
+    return request<DoctorOperationalBriefing>('/doctor/intelligence/briefing', { method: 'GET' }, token);
   },
 };

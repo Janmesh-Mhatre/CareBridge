@@ -1,0 +1,35 @@
+modules:
+  jira:issuePanel:
+    - key: carebridge-issue-panel
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: CareBridge Operational Context
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  trigger:
+    - key: carebridge-jsm-sync-trigger
+      function: syncTrigger
+      events:
+        - avi:jira:updated:issue
+  function:
+    - key: resolver
+      handler: index.handler
+    - key: syncTrigger
+      handler: index.onIssueUpdated
+resources:
+  - key: main
+    path: src/frontend/index.jsx
+permissions:
+  scopes:
+    - read:jira-work
+  external:
+    fetch:
+      backend:
+        - address: '*.carebridge.local'
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/c26dcf0f-8e5b-4bf2-b33d-0efeb47b1148

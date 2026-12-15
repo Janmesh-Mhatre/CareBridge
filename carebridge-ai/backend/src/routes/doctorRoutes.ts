@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import * as doctorController from '../controllers/doctorController.js';
+import * as knowledgeController from '../controllers/knowledgeController.js';
 import * as requestController from '../controllers/requestController.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireRole } from '../middleware/authorize.js';
@@ -11,6 +12,7 @@ import {
   followUpIdParamsSchema,
   patientIdParamsSchema,
 } from '../validators/followUp.js';
+import { requestIdParamsSchema } from '../validators/request.js';
 
 const router = Router();
 
@@ -46,5 +48,13 @@ router.patch(
 router.post('/follow-ups/sync-retry', doctorController.retryJiraSync);
 
 router.get('/requests', requestController.listDoctorRequests);
+router.post('/requests/sync-retry', doctorController.retryJsmSync);
+router.post(
+  '/requests/:id/sync',
+  validate(requestIdParamsSchema, 'params'),
+  doctorController.syncSingleRequestToJsm
+);
+router.get('/sync-links', doctorController.listSyncLinks);
+router.get('/intelligence/briefing', knowledgeController.getDoctorBriefing);
 
 export default router;

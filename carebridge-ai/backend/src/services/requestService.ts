@@ -1,4 +1,5 @@
 import { createSupabaseUserClient, supabaseAdmin } from '../config/supabase.js';
+import { syncPatientRequestToJsm } from '../integrations/atlassian/jsmService.js';
 import type { AuthenticatedUser, Profile, RequestStatus } from '../types/index.js';
 import { BadRequestError, ForbiddenError, NotFoundError } from '../utils/errors.js';
 import type { CreateRequestInput } from '../validators/request.js';
@@ -225,6 +226,8 @@ export async function createPatientRequest(
     resourceId: created.id,
   });
 
+  await syncPatientRequestToJsm(created.id);
+
   return {
     request: {
       ...created,
@@ -420,6 +423,10 @@ export async function sendMessage(
     resourceId: requestId,
   });
 
+  if (nextStatus !== reqRow.status) {
+    await syncPatientRequestToJsm(requestId);
+  }
+
   return {
     message: savedMsg,
     request: updatedReq ?? { ...reqRow, status: nextStatus, updated_at: now },
@@ -466,6 +473,8 @@ export async function updateRequestStatus(
     resourceId: requestId,
   });
 
+  await syncPatientRequestToJsm(requestId);
+
   return updated;
 }
 
@@ -507,6 +516,8 @@ export async function assignRequest(
     resourceType: 'patient_request',
     resourceId: requestId,
   });
+
+  await syncPatientRequestToJsm(requestId);
 
   return updated;
 }

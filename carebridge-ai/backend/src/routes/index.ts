@@ -3,6 +3,8 @@ import aiRoutes from './aiRoutes.js';
 import authRoutes from './authRoutes.js';
 import consultationRoutes from './consultationRoutes.js';
 import doctorRoutes from './doctorRoutes.js';
+import forgeRoutes from './forgeRoutes.js';
+import knowledgeRoutes from './knowledgeRoutes.js';
 import patientRoutes from './patientRoutes.js';
 import profileRoutes from './profileRoutes.js';
 import requestRoutes from './requestRoutes.js';
@@ -20,5 +22,7 @@ router.use('/doctor', doctorRoutes);
 router.use('/patient', patientRoutes);
 router.use('/consultations', consultationRoutes);
 router.use('/requests', requestRoutes);
+router.use('/forge', forgeRoutes);
+router.use('/knowledge', knowledgeRoutes);
 
 export default router;

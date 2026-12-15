@@ -2,6 +2,7 @@ import { env } from '../../config/env.js';
 import { supabaseAdmin } from '../../config/supabase.js';
 import type { AtlassianSyncLink, FollowUp, FollowUpStatus } from '../../types/index.js';
 import { logger } from '../../utils/logger.js';
+import { atlassianFetch, isAtlassianConfigured } from './atlassianClient.js';
 
 export type JiraTargetStatus = 'To Do' | 'In Progress' | 'Done';
 
@@ -29,12 +30,7 @@ export interface JiraSyncResult {
 }
 
 export function isJiraConfigured(): boolean {
-  return Boolean(
-    env.ATLASSIAN_SITE_URL &&
-      env.ATLASSIAN_USER_EMAIL &&
-      env.ATLASSIAN_API_TOKEN &&
-      env.JIRA_PROJECT_KEY
-  );
+  return Boolean(isAtlassianConfigured() && env.JIRA_PROJECT_KEY);
 }
 
 /**
@@ -90,66 +86,17 @@ export function buildNonClinicalJiraFields(
   };
 }
 
-function getJiraAuthHeader(): string {
-  const token = Buffer.from(
-    `${env.ATLASSIAN_USER_EMAIL}:${env.ATLASSIAN_API_TOKEN}`,
-    'utf8'
-  ).toString('base64');
-  return `Basic ${token}`;
-}
-
-async function jiraFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
-  const baseUrl = env.ATLASSIAN_SITE_URL!.replace(/\/+$/, '');
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), env.JIRA_TIMEOUT_MS);
-
-  try {
-    const res = await fetch(`${baseUrl}${path}`, {
-      ...options,
-      headers: {
-        Authorization: getJiraAuthHeader(),
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        ...(options.headers ?? {}),
-      },
-      signal: controller.signal,
-    });
-
-    if (res.status === 204) {
-      return undefined as T;
-    }
-
-    const body = await res.json().catch(() => null);
-    if (!res.ok) {
-      const detail =
-        (body && typeof body === 'object' && 'errorMessages' in body && Array.isArray(body.errorMessages)
-          ? body.errorMessages.join('; ')
-          : null) || `Jira API returned HTTP ${res.status}`;
-      throw new Error(detail);
-    }
-
-    return body as T;
-  } catch (err) {
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new Error(`Jira API request timed out after ${env.JIRA_TIMEOUT_MS}ms`);
-    }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export async function createJiraIssue(
   fields: JiraTaskFields
 ): Promise<{ id: string; key: string }> {
-  return jiraFetch<{ id: string; key: string }>('/rest/api/3/issue', {
+  return atlassianFetch<{ id: string; key: string }>('/rest/api/3/issue', {
     method: 'POST',
     body: JSON.stringify({ fields }),
   });
 }
 
 export async function updateJiraIssue(issueKey: string, fields: JiraTaskFields): Promise<void> {
-  await jiraFetch<void>(`/rest/api/3/issue/${encodeURIComponent(issueKey)}`, {
+  await atlassianFetch<void>(`/rest/api/3/issue/${encodeURIComponent(issueKey)}`, {
     method: 'PUT',
     body: JSON.stringify({
       fields: {
@@ -164,7 +111,7 @@ export async function updateJiraIssue(issueKey: string, fields: JiraTaskFields):
 export async function getJiraIssueStatus(
   issueKey: string
 ): Promise<{ statusName: string; duedate: string | null }> {
-  const data = await jiraFetch<{
+  const data = await atlassianFetch<{
     fields?: { status?: { name?: string }; duedate?: string | null };
   }>(`/rest/api/3/issue/${encodeURIComponent(issueKey)}?fields=status,duedate`, {
     method: 'GET',
@@ -180,7 +127,7 @@ export async function transitionJiraIssueStatus(
   issueKey: string,
   targetStatus: JiraTargetStatus
 ): Promise<boolean> {
-  const data = await jiraFetch<{
+  const data = await atlassianFetch<{
     transitions?: Array<{ id: string; name: string; to?: { name?: string } }>;
   }>(`/rest/api/3/issue/${encodeURIComponent(issueKey)}/transitions`, {
     method: 'GET',
@@ -196,7 +143,7 @@ export async function transitionJiraIssueStatus(
     return false;
   }
 
-  await jiraFetch<void>(`/rest/api/3/issue/${encodeURIComponent(issueKey)}/transitions`, {
+  await atlassianFetch<void>(`/rest/api/3/issue/${encodeURIComponent(issueKey)}/transitions`, {
     method: 'POST',
     body: JSON.stringify({ transition: { id: match.id } }),
   });

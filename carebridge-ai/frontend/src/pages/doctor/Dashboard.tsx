@@ -7,9 +7,12 @@ import { useAuth } from '../../context/AuthContext';
 import {
   ApiError,
   doctorApi,
+  knowledgeApi,
   type ConsultationRecord,
+  type DoctorOperationalBriefing,
   type DoctorPatientLink,
   type FollowUpRecord,
+  type KnowledgePageDetail,
 } from '../../services/api';
 import { fmtDate } from '../../services/format';
 
@@ -18,6 +21,8 @@ export default function Dashboard() {
   const [patients, setPatients] = useState<DoctorPatientLink[]>([]);
   const [consultations, setConsultations] = useState<ConsultationRecord[]>([]);
   const [followUps, setFollowUps] = useState<FollowUpRecord[]>([]);
+  const [briefing, setBriefing] = useState<DoctorOperationalBriefing | null>(null);
+  const [selectedDoc, setSelectedDoc] = useState<KnowledgePageDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -44,6 +49,15 @@ export default function Dashboard() {
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
+      });
+
+    knowledgeApi
+      .getDoctorBriefing(session.accessToken)
+      .then((res) => {
+        if (!cancelled) setBriefing(res);
+      })
+      .catch(() => {
+        // Optional briefing degrades gracefully
       });
 
     return () => {
@@ -136,6 +150,65 @@ export default function Dashboard() {
           </ul>
         )}
       </section>
+
+      {briefing && (
+        <section className="section">
+          <h2>Operational Briefing &amp; Clinical Guidelines</h2>
+          <p className="hint" style={{ marginBottom: '0.75rem' }}>
+            Unanswered requests: {briefing.metrics.unanswered_requests} · Waiting &gt;24h:{' '}
+            {briefing.metrics.requests_waiting_over_24h} · Pending AI approvals:{' '}
+            {briefing.metrics.pending_ai_approvals} · Overdue follow-ups:{' '}
+            {briefing.metrics.overdue_follow_ups}
+          </p>
+          {briefing.suggested_knowledge.length > 0 && (
+            <ul className="list">
+              {briefing.suggested_knowledge.map((page) => (
+                <li className="item" key={page.id}>
+                  <div>
+                    <p className="item-title">{page.title}</p>
+                    <p className="hint">Source: {page.source}</p>
+                  </div>
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="btn secondary"
+                      onClick={() => {
+                        if (!session?.accessToken) return;
+                        knowledgeApi
+                          .getPage(session.accessToken, page.id)
+                          .then((r) => setSelectedDoc(r.page))
+                          .catch(() => {});
+                      }}
+                    >
+                      View guideline
+                    </button>
+                    <a href={page.url} target="_blank" rel="noreferrer">
+                      Open in Confluence
+                    </a>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {selectedDoc && (
+            <div className="quote" style={{ marginTop: '0.75rem' }}>
+              <div className="page-header tight">
+                <strong>{selectedDoc.title}</strong>
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => setSelectedDoc(null)}
+                >
+                  Close
+                </button>
+              </div>
+              <p style={{ whiteSpace: 'pre-line' }}>
+                {selectedDoc.content || 'View full guideline in Confluence.'}
+              </p>
+            </div>
+          )}
+        </section>
+      )}
     </>
   );
 }

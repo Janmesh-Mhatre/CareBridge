@@ -5,9 +5,12 @@ import Notice from '../../components/Notice';
 import { useAuth } from '../../context/AuthContext';
 import {
   ApiError,
+  knowledgeApi,
   patientApi,
   type ConsultationRecord,
   type FollowUpRecord,
+  type KnowledgePageDetail,
+  type KnowledgePageSummary,
   type PatientDoctorLink,
 } from '../../services/api';
 import { fmtDate } from '../../services/format';
@@ -18,6 +21,8 @@ export default function Overview() {
   const [doctors, setDoctors] = useState<PatientDoctorLink[]>([]);
   const [consultations, setConsultations] = useState<ConsultationRecord[]>([]);
   const [followUps, setFollowUps] = useState<FollowUpRecord[]>([]);
+  const [knowledgePages, setKnowledgePages] = useState<KnowledgePageSummary[]>([]);
+  const [selectedGuide, setSelectedGuide] = useState<KnowledgePageDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -45,6 +50,15 @@ export default function Overview() {
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
+      });
+
+    knowledgeApi
+      .listPages(session.accessToken)
+      .then((res) => {
+        if (!cancelled) setKnowledgePages(res.pages);
+      })
+      .catch(() => {
+        // Optional Confluence knowledge section degrades gracefully
       });
 
     return () => {
@@ -149,6 +163,49 @@ export default function Overview() {
           </ul>
         )}
       </section>
+
+      {knowledgePages.length > 0 && (
+        <section className="section">
+          <h2>General Patient Education</h2>
+          <p className="hint" style={{ marginBottom: '0.75rem' }}>
+            General clinic education from Confluence (CCK). Not a substitute for your doctor&apos;s specific care instructions.
+          </p>
+          <ul className="list">
+            {knowledgePages.map((page) => (
+              <li className="item" key={page.id}>
+                <div>
+                  <p className="item-title">{page.title}</p>
+                  <p className="hint">Source: {page.source}</p>
+                </div>
+                <div className="row">
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={() => {
+                      if (!session?.accessToken) return;
+                      knowledgeApi.getPage(session.accessToken, page.id).then((r) => setSelectedGuide(r.page)).catch(() => {});
+                    }}
+                  >
+                    Read guide
+                  </button>
+                  <a href={page.url} target="_blank" rel="noreferrer">Open source</a>
+                </div>
+              </li>
+            ))}
+          </ul>
+          {selectedGuide && (
+            <div className="quote" style={{ marginTop: '0.75rem' }}>
+              <div className="page-header tight">
+                <strong>{selectedGuide.title}</strong>
+                <button type="button" className="link-btn" onClick={() => setSelectedGuide(null)}>
+                  Close
+                </button>
+              </div>
+              <p style={{ whiteSpace: 'pre-line' }}>{selectedGuide.content || 'View full article in Confluence.'}</p>
+            </div>
+          )}
+        </section>
+      )}
     </>
   );
 }

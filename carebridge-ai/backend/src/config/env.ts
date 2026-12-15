@@ -44,6 +44,26 @@ const envSchema = z.object({
     z.string().min(1).default('CBF')
   ),
   JIRA_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
+  JSM_SERVICE_DESK_ID: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(1).optional()
+  ),
+  JSM_REQUEST_TYPE_ID: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(1).optional()
+  ),
+  JSM_PROJECT_KEY: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(1).default('CBP')
+  ),
+  CONFLUENCE_SPACE_KEY: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(1).default('CCK')
+  ),
+  FORGE_SHARED_SECRET: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().min(16).optional()
+  ),
 });
 
 const parsed = envSchema.safeParse(process.env);

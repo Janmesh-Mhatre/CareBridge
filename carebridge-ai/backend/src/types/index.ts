@@ -24,9 +24,9 @@ export type SyncStatus = 'pending' | 'synced' | 'failed';
 
 export interface AtlassianSyncLink {
   id: string;
-  resource_type: 'follow_up';
+  resource_type: 'follow_up' | 'patient_request';
   resource_id: string;
-  atlassian_product: 'jira';
+  atlassian_product: 'jira' | 'jsm';
   external_id: string | null;
   external_key: string | null;
   sync_status: SyncStatus;
