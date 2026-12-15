@@ -4,8 +4,8 @@
 - **Root Directory:** `carebridge-ai/backend`
 - **Framework Preset:** Other
 - **Install Command:** `npm install --include=dev` *(required when `NODE_ENV=production` is set in Vercel so `typescript` and `@types/*` in `devDependencies` are installed)*
-- **Build Command:** `npm run build` (runs `tsc`)
-- **Output Directory:** Leave empty (serverless entry point is `api/index.ts`, routed via `vercel.json`)
+- **Build Command:** `npm run build` (runs `tsc` and outputs to `dist/`)
+- **Output Directory:** `dist` (created by `tsc`; serverless entry point is `api/index.ts`, routed via `vercel.json`)
 - **Node.js Version:** 22.x (or 20.x+)
 
 ## Required Environment Variables (Set in Vercel Project Settings, never in Git)
