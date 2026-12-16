@@ -19,4 +19,12 @@ router.post(
   forgeController.syncJsmStatus
 );
 
+router.get('/operational-briefing', forgeController.getOperationalBriefing);
+router.get('/operational-gaps', forgeController.getOperationalGaps);
+router.get(
+  '/knowledge',
+  validate(forgeController.forgeKnowledgeQuerySchema, 'query'),
+  forgeController.getApprovedKnowledge
+);
+
 export default router;

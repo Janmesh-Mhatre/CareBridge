@@ -1,6 +1,9 @@
 import Resolver from '@forge/resolver';
 import {
+  fetchApprovedKnowledge,
   fetchCareBridgeIssueContext,
+  fetchOperationalBriefing,
+  fetchOperationalGaps,
   pushJsmStatusToCareBridge,
 } from './carebridgeClient.js';
 
@@ -38,4 +41,17 @@ export async function onIssueUpdated(event) {
   } catch (err) {
     console.warn('CareBridge status sync failed:', err instanceof Error ? err.message : 'unknown');
   }
+}
+
+export async function onGetBriefing() {
+  return fetchOperationalBriefing();
+}
+
+export async function onGetGaps() {
+  return fetchOperationalGaps();
+}
+
+export async function onGetKnowledge(payload) {
+  const query = typeof payload?.query === 'string' ? payload.query : undefined;
+  return fetchApprovedKnowledge(query);
 }

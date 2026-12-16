@@ -12,11 +12,58 @@ modules:
       function: syncTrigger
       events:
         - avi:jira:updated:issue
+  rovo:agent:
+    - key: carebridge-ops-agent
+      name: CareBridge Ops Assistant
+      description: CareBridge Operations Assistant — non-clinical operational assistant for authorized CareBridge doctors using CareBridge metrics and approved Confluence CCK guidelines.
+      prompt: >
+        You are the CareBridge Operations Assistant, a strictly non-clinical operational helper for CareBridge doctors.
+        You may explain operational briefing counts, summarize operational follow-up and request gaps returned by CareBridge actions, and retrieve approved CareBridge Confluence (CCK) guidelines.
+        Always distinguish factual data returned by CareBridge actions from your own interpretation.
+        Never diagnose patients, prescribe or adjust medications, recommend clinical treatments, or generate patient-facing medical advice.
+        Never claim an action was completed unless a CareBridge action explicitly confirmed it, and never invent patient, request, or follow-up details.
+        If item-level gap records are unavailable because doctor identity cannot be verified in Atlassian, clearly state that only aggregate counts are shown and direct the user to the CareBridge Doctor Dashboard.
+      conversationStarters:
+        - Summarize today's CareBridge operational briefing
+        - Check CareBridge operational gaps and overdue follow-ups
+        - Find approved CareBridge follow-up guidelines
+      actions:
+        - get-carebridge-briefing
+        - get-carebridge-gaps
+        - get-approved-knowledge
+  action:
+    - key: get-carebridge-briefing
+      name: Get CareBridge Operational Briefing
+      function: briefingAction
+      actionVerb: GET
+      description: Retrieves aggregate CareBridge operational metrics (unanswered patient requests, requests waiting over 24 hours, overdue follow-ups, pending AI draft approvals) and approved Confluence CCK guideline references.
+    - key: get-carebridge-gaps
+      name: Get CareBridge Operational Gaps
+      function: gapsAction
+      actionVerb: GET
+      description: Retrieves CareBridge operational gap information (unanswered requests, overdue follow-ups, pending AI approvals). Returns aggregate counts when doctor identity cannot be verified at the CareBridge backend.
+    - key: get-approved-knowledge
+      name: Get Approved CareBridge Knowledge
+      function: knowledgeAction
+      actionVerb: GET
+      description: Searches and retrieves approved non-clinical CareBridge guidelines from the Confluence CCK allowlist.
+      inputs:
+        query:
+          title: Search Query
+          type: string
+          required: false
+          description: Optional keyword to filter approved Confluence CCK guideline titles (for example, follow-up or communication).
   function:
     - key: resolver
       handler: index.handler
     - key: syncTrigger
       handler: index.onIssueUpdated
+    - key: briefingAction
+      handler: index.onGetBriefing
+    - key: gapsAction
+      handler: index.onGetGaps
+    - key: knowledgeAction
+      handler: index.onGetKnowledge
 resources:
   - key: main
     path: src/frontend/index.jsx
@@ -26,7 +73,7 @@ permissions:
   external:
     fetch:
       backend:
-        - address: '*.carebridge.local'
+        - address: carebridge-backend-omega.vercel.app
 app:
   runtime:
     name: nodejs24.x

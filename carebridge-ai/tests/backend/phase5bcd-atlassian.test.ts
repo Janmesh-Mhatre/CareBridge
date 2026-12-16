@@ -2,10 +2,13 @@ import http from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const DOC1_ID = '11111111-1111-4111-8111-111111111111';
+const DOC2_ID = '22222222-2222-4222-8222-222222222222';
 const PAT1_ID = '33333333-3333-4333-8333-333333333333';
 
 const profiles = new Map<string, Record<string, unknown>>();
 let requests: Array<Record<string, unknown>> = [];
+let followUps: Array<Record<string, unknown>> = [];
+let aiDrafts: Array<Record<string, unknown>> = [];
 let messages: Array<Record<string, unknown>> = [];
 let syncLinks: Array<Record<string, unknown>> = [];
 let statusHistory: Array<Record<string, unknown>> = [];
@@ -179,6 +182,33 @@ function makeQueryBuilder(table: string) {
       };
     }
 
+    if (table === 'follow_ups') {
+      return {
+        data: followUps
+          .filter((f) => {
+            if (filters.doctor_id && f.doctor_id !== filters.doctor_id) return false;
+            if (filters.status && f.status !== filters.status) return false;
+            return true;
+          })
+          .map((f) => ({
+            ...f,
+            patient: profiles.get(String(f.patient_id)) ?? null,
+          })),
+        error: null,
+      };
+    }
+
+    if (table === 'consultation_ai_drafts') {
+      return {
+        data: aiDrafts.filter((d) => {
+          if (filters.doctor_id && d.doctor_id !== filters.doctor_id) return false;
+          if (filters.approval_status && d.approval_status !== filters.approval_status) return false;
+          return true;
+        }),
+        error: null,
+      };
+    }
+
     return { data: [], error: null };
   }
 
@@ -262,6 +292,8 @@ beforeEach(() => {
     role: 'patient',
   });
   requests = [];
+  followUps = [];
+  aiDrafts = [];
   messages = [];
   syncLinks = [];
   statusHistory = [];
@@ -489,6 +521,143 @@ describe('CareBridge Phase 5B/5C/5D Atlassian Integrations', () => {
       expect(briefing.status).toBe(200);
       expect(briefing.body.provider_status.rovo_direct_api).toBe(false);
       expect(briefing.body.suggested_knowledge).toHaveLength(2);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it('Phase 6 Forge Rovo Actions: enforces Forge secret, prevents cross-doctor gap leakage, and filters CCK knowledge', async () => {
+    const nowIso = new Date().toISOString();
+    requests.push({
+      id: '77777777-7777-4777-8777-000000000010',
+      patient_id: PAT1_ID,
+      subject: 'Confidential patient question text',
+      category: 'Follow-up question',
+      status: 'new',
+      created_at: nowIso,
+    });
+    followUps.push(
+      {
+        id: 'fu-doc1',
+        doctor_id: DOC1_ID,
+        patient_id: PAT1_ID,
+        status: 'overdue',
+        due_date: '2026-12-01',
+        created_at: nowIso,
+      },
+      {
+        id: 'fu-doc2',
+        doctor_id: DOC2_ID,
+        patient_id: PAT1_ID,
+        status: 'overdue',
+        due_date: '2026-12-02',
+        created_at: nowIso,
+      }
+    );
+    aiDrafts.push(
+      {
+        id: 'draft-doc1',
+        doctor_id: DOC1_ID,
+        consultation_id: 'cons-1',
+        approval_status: 'draft',
+        created_at: nowIso,
+      },
+      {
+        id: 'draft-doc2',
+        doctor_id: DOC2_ID,
+        consultation_id: 'cons-2',
+        approval_status: 'draft',
+        created_at: nowIso,
+      }
+    );
+
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('/wiki/api/v2/spaces?keys=CCK')) {
+        return new Response(JSON.stringify({ results: [{ id: '360452', key: 'CCK' }] }), { status: 200 });
+      }
+      if (url.includes('/wiki/api/v2/spaces/360452/pages')) {
+        return new Response(
+          JSON.stringify({
+            results: [
+              { id: '131100', title: 'Patient Education & FAQs', version: { number: 1 } },
+              { id: '589825', title: 'Follow-up Guidelines', version: { number: 1 } },
+              { id: '360525', title: 'Template - Project plan', version: { number: 1 } },
+            ],
+          }),
+          { status: 200 }
+        );
+      }
+      return realFetch(input, init);
+    }) as typeof fetch;
+
+    try {
+      // 1. Missing and invalid Forge shared secret rejected
+      expect((await apiRequest('GET', '/api/forge/operational-briefing')).status).toBe(401);
+      expect((await apiRequest('GET', '/api/forge/operational-gaps')).status).toBe(401);
+      expect((await apiRequest('GET', '/api/forge/knowledge')).status).toBe(401);
+      expect(
+        (
+          await apiRequest('GET', '/api/forge/operational-briefing', {
+            headers: { 'x-carebridge-forge-secret': 'wrong-secret-value-1234' },
+          })
+        ).status
+      ).toBe(401);
+
+      const forgeHeaders = { 'x-carebridge-forge-secret': 'test-forge-shared-secret-1234' };
+
+      // 2. Briefing returns aggregate counts only and zero PHI
+      const briefing = await apiRequest('GET', '/api/forge/operational-briefing', {
+        headers: forgeHeaders,
+      });
+      expect(briefing.status).toBe(200);
+      expect(briefing.body.scope).toBe('aggregate_only');
+      expect(briefing.body.metrics.unanswered_requests).toBe(1);
+      expect(briefing.body.metrics.overdue_follow_ups).toBe(2);
+      expect(briefing.body.metrics.pending_ai_approvals).toBe(2);
+      expect(JSON.stringify(briefing.body)).not.toContain('Rahul Verma');
+      expect(JSON.stringify(briefing.body)).not.toContain('Confidential patient question text');
+
+      // 3. Gaps falls back to aggregate counts when trusted doctor JWT is unavailable
+      // (and ignores untrusted doctor_carebridge_id query parameters)
+      const aggGaps = await apiRequest(
+        'GET',
+        '/api/forge/operational-gaps?doctor_carebridge_id=CB-DOC-1001',
+        { headers: forgeHeaders }
+      );
+      expect(aggGaps.status).toBe(200);
+      expect(aggGaps.body.scope).toBe('aggregate_only');
+      expect(aggGaps.body.item_level_available).toBe(false);
+      expect(aggGaps.body.items).toEqual([]);
+      expect(aggGaps.body.counts.overdue_follow_ups).toBe(2);
+
+      // 4. Gaps returns item-level data ONLY for verified doctor JWT, excluding DOC2_ID records
+      const scopedGaps = await apiRequest('GET', '/api/forge/operational-gaps', {
+        headers: {
+          ...forgeHeaders,
+          Authorization: 'Bearer token-doc1',
+        },
+      });
+      expect(scopedGaps.status).toBe(200);
+      expect(scopedGaps.body.scope).toBe('doctor_scoped');
+      expect(scopedGaps.body.item_level_available).toBe(true);
+      const itemIds = scopedGaps.body.items.map((i: { id: string }) => i.id);
+      expect(itemIds).toContain('fu-doc1');
+      expect(itemIds).toContain('draft-doc1');
+      expect(itemIds).not.toContain('fu-doc2');
+      expect(itemIds).not.toContain('draft-doc2');
+      expect(JSON.stringify(scopedGaps.body)).not.toContain('Rahul Verma');
+      expect(JSON.stringify(scopedGaps.body)).not.toContain('Confidential patient question text');
+
+      // 5. Knowledge returns only approved CCK pages and filters by query
+      const knowledge = await apiRequest('GET', '/api/forge/knowledge?q=follow', {
+        headers: forgeHeaders,
+      });
+      expect(knowledge.status).toBe(200);
+      expect(knowledge.body.space_key).toBe('CCK');
+      expect(knowledge.body.pages).toHaveLength(1);
+      expect(knowledge.body.pages[0].title).toBe('Follow-up Guidelines');
     } finally {
       globalThis.fetch = realFetch;
     }

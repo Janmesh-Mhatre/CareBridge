@@ -1,6 +1,13 @@
 import { env } from '../../config/env.js';
 import { supabaseAdmin } from '../../config/supabase.js';
 import type { AtlassianSyncLink } from '../../types/index.js';
+import { listKnowledgePages, type KnowledgePageSummary } from './confluenceService.js';
+import {
+  getAggregateOperationalBriefing,
+  getDoctorScopedGapItems,
+  type OperationalGapItem,
+  type OperationalMetrics,
+} from './rovoService.js';
 
 export interface ForgeIssueContext {
   found: boolean;
@@ -89,5 +96,96 @@ export async function getForgeIssueContext(externalKey: string): Promise<ForgeIs
     operational_status: reqRow?.status,
     category: reqRow?.category,
     dashboard_url: `${frontendBase}/doctor/inbox`,
+  };
+}
+
+export interface ForgeOperationalGapsResponse {
+  scope: 'doctor_scoped' | 'aggregate_only';
+  item_level_available: boolean;
+  reason: string;
+  counts: OperationalMetrics;
+  items: OperationalGapItem[];
+  dashboard_url: string;
+}
+
+export async function getForgeOperationalBriefing() {
+  const frontendBase = env.FRONTEND_URL.replace(/\/+$/, '');
+  const briefing = await getAggregateOperationalBriefing();
+  return {
+    scope: 'aggregate_only' as const,
+    metrics: briefing.metrics,
+    suggested_knowledge: briefing.suggested_knowledge.map((p) => ({
+      id: p.id,
+      title: p.title,
+      space_key: p.space_key,
+      source: p.source,
+      url: p.url,
+    })),
+    dashboard_url: `${frontendBase}/doctor`,
+  };
+}
+
+/**
+ * Returns item-level gaps ONLY when a trusted CareBridge doctor JWT is verified.
+ * Never trusts caller-supplied doctor_carebridge_id; falls back to aggregate counts otherwise.
+ */
+export async function getForgeOperationalGaps(
+  bearerToken?: string
+): Promise<ForgeOperationalGapsResponse> {
+  const frontendBase = env.FRONTEND_URL.replace(/\/+$/, '');
+
+  if (bearerToken) {
+    const { data: authData, error: authErr } = await supabaseAdmin.auth.getUser(bearerToken);
+    if (!authErr && authData?.user?.id) {
+      const { data: profile } = await supabaseAdmin
+        .from('profiles')
+        .select('id, role')
+        .eq('id', authData.user.id)
+        .maybeSingle<{ id: string; role: string }>();
+
+      if (profile?.role === 'doctor') {
+        const items = await getDoctorScopedGapItems(profile.id, bearerToken);
+        const counts: OperationalMetrics = {
+          unanswered_requests: items.filter((i) => i.kind === 'unanswered_request').length,
+          requests_waiting_over_24h: items.filter(
+            (i) => i.kind === 'unanswered_request' && i.age_hours >= 24
+          ).length,
+          overdue_follow_ups: items.filter((i) => i.kind === 'overdue_follow_up').length,
+          pending_ai_approvals: items.filter((i) => i.kind === 'pending_ai_approval').length,
+        };
+        return {
+          scope: 'doctor_scoped',
+          item_level_available: true,
+          reason: 'Scoped to verified doctor identity.',
+          counts,
+          items,
+          dashboard_url: `${frontendBase}/doctor`,
+        };
+      }
+    }
+  }
+
+  const briefing = await getAggregateOperationalBriefing();
+  return {
+    scope: 'aggregate_only',
+    item_level_available: false,
+    reason:
+      'Trusted doctor identity is unavailable from app-level Forge authentication; returning aggregate operational counts only.',
+    counts: briefing.metrics,
+    items: [],
+    dashboard_url: `${frontendBase}/doctor`,
+  };
+}
+
+export async function getForgeApprovedKnowledge(query?: string): Promise<{
+  space_key: string;
+  count: number;
+  pages: KnowledgePageSummary[];
+}> {
+  const pages = await listKnowledgePages('doctor', query);
+  return {
+    space_key: env.CONFLUENCE_SPACE_KEY,
+    count: pages.length,
+    pages,
   };
 }

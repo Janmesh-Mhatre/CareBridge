@@ -64,3 +64,127 @@ export async function pushJsmStatusToCareBridge(issueKey, statusName) {
   }
   return res.json();
 }
+
+async function callCareBridgeGet(path) {
+  const { baseUrl, sharedSecret } = getConfig();
+  if (!baseUrl || !sharedSecret) {
+    return {
+      ok: false,
+      error: 'CareBridge backend URL or Forge secret is not configured.',
+    };
+  }
+
+  let res;
+  try {
+    res = await fetch(`${baseUrl}${path}`, {
+      method: 'GET',
+      headers: {
+        'x-carebridge-forge-secret': sharedSecret,
+        Accept: 'application/json',
+      },
+    });
+  } catch {
+    return {
+      ok: false,
+      error: 'Unable to reach the CareBridge backend service.',
+    };
+  }
+
+  if (res.status === 401 || res.status === 403) {
+    return {
+      ok: false,
+      error: 'CareBridge backend rejected Forge authentication.',
+    };
+  }
+
+  if (res.status === 502 || res.status === 503) {
+    return {
+      ok: false,
+      error: 'CareBridge upstream service is temporarily unavailable.',
+    };
+  }
+
+  if (!res.ok) {
+    return {
+      ok: false,
+      error: `CareBridge backend returned HTTP ${res.status}.`,
+    };
+  }
+
+  try {
+    const data = await res.json();
+    if (!data || typeof data !== 'object') {
+      return { ok: false, error: 'CareBridge backend returned an invalid response.' };
+    }
+    return { ok: true, data };
+  } catch {
+    return { ok: false, error: 'CareBridge backend returned unreadable JSON.' };
+  }
+}
+
+export async function fetchOperationalBriefing() {
+  const result = await callCareBridgeGet('/api/forge/operational-briefing');
+  if (!result.ok) {
+    return { available: false, error: result.error };
+  }
+  return {
+    available: true,
+    scope: result.data.scope || 'aggregate_only',
+    metrics: result.data.metrics || {
+      unanswered_requests: 0,
+      requests_waiting_over_24h: 0,
+      overdue_follow_ups: 0,
+      pending_ai_approvals: 0,
+    },
+    suggested_knowledge: Array.isArray(result.data.suggested_knowledge)
+      ? result.data.suggested_knowledge
+      : [],
+    dashboard_url: result.data.dashboard_url || null,
+  };
+}
+
+export async function fetchOperationalGaps() {
+  const result = await callCareBridgeGet('/api/forge/operational-gaps');
+  if (!result.ok) {
+    return { available: false, error: result.error };
+  }
+  return {
+    available: true,
+    scope: result.data.scope || 'aggregate_only',
+    item_level_available: Boolean(result.data.item_level_available),
+    reason: result.data.reason || null,
+    counts: result.data.counts || {
+      unanswered_requests: 0,
+      requests_waiting_over_24h: 0,
+      overdue_follow_ups: 0,
+      pending_ai_approvals: 0,
+    },
+    items: Array.isArray(result.data.items) ? result.data.items : [],
+    dashboard_url: result.data.dashboard_url || null,
+  };
+}
+
+export async function fetchApprovedKnowledge(query) {
+  const cleanQuery = typeof query === 'string' ? query.trim() : '';
+  const path = cleanQuery
+    ? `/api/forge/knowledge?q=${encodeURIComponent(cleanQuery)}`
+    : '/api/forge/knowledge';
+  const result = await callCareBridgeGet(path);
+  if (!result.ok) {
+    return { available: false, error: result.error, pages: [] };
+  }
+  const pages = Array.isArray(result.data.pages) ? result.data.pages : [];
+  return {
+    available: true,
+    space_key: result.data.space_key || 'CCK',
+    count: pages.length,
+    pages: pages.map((p) => ({
+      id: p.id,
+      title: p.title,
+      source: p.source,
+      audience: p.audience,
+      updated_at: p.updated_at || null,
+      url: p.url,
+    })),
+  };
+}
