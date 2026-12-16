@@ -4,10 +4,12 @@ import { createSupabaseUserClient, supabaseAdmin } from '../config/supabase.js';
 import type { Profile, Role } from '../types/index.js';
 import {
   BadRequestError,
+  ConflictError,
   ForbiddenError,
+  NotFoundError,
   UnauthorizedError,
 } from '../utils/errors.js';
-import type { LoginInput, RegisterInput } from '../validators/auth.js';
+import type { AtlassianMappingInput, LoginInput, RegisterInput } from '../validators/auth.js';
 import { recordAuditLog } from './auditService.js';
 
 function verifyDoctorProvisionSecret(providedSecret?: string): boolean {
@@ -197,4 +199,53 @@ export async function logoutUser(userId: string, accessToken: string): Promise<v
     resourceType: 'session',
     resourceId: userId,
   });
+}
+
+export async function setDoctorAtlassianMapping(
+  input: AtlassianMappingInput,
+  provisionSecret?: string
+): Promise<{ carebridge_id: string; atlassian_account_id: string | null }> {
+  if (!verifyDoctorProvisionSecret(provisionSecret)) {
+    throw new ForbiddenError(
+      'Only an authorized administrator can manage Atlassian account mappings',
+      'DOCTOR_PROVISION_REQUIRED'
+    );
+  }
+
+  const { data: profile, error: lookupErr } = await supabaseAdmin
+    .from('profiles')
+    .select('id, carebridge_id, role')
+    .eq('carebridge_id', input.carebridge_id)
+    .maybeSingle<{ id: string; carebridge_id: string; role: Role }>();
+
+  if (lookupErr || !profile) {
+    throw new NotFoundError('Doctor profile not found');
+  }
+  if (profile.role !== 'doctor') {
+    throw new ForbiddenError('Atlassian account mapping is restricted to doctor accounts');
+  }
+
+  const { error: updateErr } = await supabaseAdmin
+    .from('profiles')
+    .update({ atlassian_account_id: input.atlassian_account_id })
+    .eq('id', profile.id);
+
+  if (updateErr) {
+    if (updateErr.code === '23505') {
+      throw new ConflictError('This Atlassian account ID is already mapped to another doctor');
+    }
+    throw new BadRequestError('Unable to update Atlassian account mapping');
+  }
+
+  await recordAuditLog({
+    actorId: profile.id,
+    action: 'profile.atlassian_mapping.update',
+    resourceType: 'profile',
+    resourceId: profile.id,
+  });
+
+  return {
+    carebridge_id: profile.carebridge_id,
+    atlassian_account_id: input.atlassian_account_id,
+  };
 }

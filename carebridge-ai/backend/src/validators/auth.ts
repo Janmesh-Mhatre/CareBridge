@@ -24,5 +24,22 @@ export const loginSchema = z.object({
   password: z.string().min(1, 'Password is required'),
 });
 
+export const atlassianMappingSchema = z
+  .object({
+    carebridge_id: z
+      .string()
+      .trim()
+      .regex(/^CB-DOC-\d{4,}$/i, 'Atlassian mapping is restricted to doctor CareBridge IDs (e.g. CB-DOC-1001)')
+      .transform((val) => val.toUpperCase()),
+    atlassian_account_id: z
+      .string()
+      .trim()
+      .min(5, 'Atlassian accountId must be at least 5 characters')
+      .max(128, 'Atlassian accountId must not exceed 128 characters')
+      .nullable(),
+  })
+  .strict();
+
 export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
+export type AtlassianMappingInput = z.infer<typeof atlassianMappingSchema>;

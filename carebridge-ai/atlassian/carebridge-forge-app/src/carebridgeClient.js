@@ -65,7 +65,7 @@ export async function pushJsmStatusToCareBridge(issueKey, statusName) {
   return res.json();
 }
 
-async function callCareBridgeGet(path) {
+async function callCareBridgeGet(path, accountId) {
   const { baseUrl, sharedSecret } = getConfig();
   if (!baseUrl || !sharedSecret) {
     return {
@@ -74,14 +74,19 @@ async function callCareBridgeGet(path) {
     };
   }
 
+  const headers = {
+    'x-carebridge-forge-secret': sharedSecret,
+    Accept: 'application/json',
+  };
+  if (typeof accountId === 'string' && accountId.trim()) {
+    headers['x-carebridge-atlassian-account-id'] = accountId.trim();
+  }
+
   let res;
   try {
     res = await fetch(`${baseUrl}${path}`, {
       method: 'GET',
-      headers: {
-        'x-carebridge-forge-secret': sharedSecret,
-        Accept: 'application/json',
-      },
+      headers,
     });
   } catch {
     return {
@@ -122,14 +127,15 @@ async function callCareBridgeGet(path) {
   }
 }
 
-export async function fetchOperationalBriefing() {
-  const result = await callCareBridgeGet('/api/forge/operational-briefing');
+export async function fetchOperationalBriefing(accountId) {
+  const result = await callCareBridgeGet('/api/forge/operational-briefing', accountId);
   if (!result.ok) {
     return { available: false, error: result.error };
   }
   return {
     available: true,
     scope: result.data.scope || 'aggregate_only',
+    audience_scope: result.data.audience_scope || 'patient_and_doctor',
     metrics: result.data.metrics || {
       unanswered_requests: 0,
       requests_waiting_over_24h: 0,
@@ -143,8 +149,8 @@ export async function fetchOperationalBriefing() {
   };
 }
 
-export async function fetchOperationalGaps() {
-  const result = await callCareBridgeGet('/api/forge/operational-gaps');
+export async function fetchOperationalGaps(accountId) {
+  const result = await callCareBridgeGet('/api/forge/operational-gaps', accountId);
   if (!result.ok) {
     return { available: false, error: result.error };
   }
@@ -164,12 +170,12 @@ export async function fetchOperationalGaps() {
   };
 }
 
-export async function fetchApprovedKnowledge(query) {
+export async function fetchApprovedKnowledge(query, accountId) {
   const cleanQuery = typeof query === 'string' ? query.trim() : '';
   const path = cleanQuery
     ? `/api/forge/knowledge?q=${encodeURIComponent(cleanQuery)}`
     : '/api/forge/knowledge';
-  const result = await callCareBridgeGet(path);
+  const result = await callCareBridgeGet(path, accountId);
   if (!result.ok) {
     return { available: false, error: result.error, pages: [] };
   }
@@ -177,6 +183,7 @@ export async function fetchApprovedKnowledge(query) {
   return {
     available: true,
     space_key: result.data.space_key || 'CCK',
+    audience_scope: result.data.audience_scope || 'patient_and_doctor',
     count: pages.length,
     pages: pages.map((p) => ({
       id: p.id,

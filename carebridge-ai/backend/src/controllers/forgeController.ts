@@ -5,6 +5,7 @@ import {
   getForgeIssueContext,
   getForgeOperationalBriefing,
   getForgeOperationalGaps,
+  resolveVerifiedForgeDoctor,
 } from '../integrations/atlassian/forgeService.js';
 import { handleExternalJsmStatusSync } from '../integrations/atlassian/jsmService.js';
 
@@ -51,13 +52,23 @@ export async function syncJsmStatus(
   }
 }
 
+async function resolveCallerDoctorIdentity(req: Request) {
+  const atlassianAccountId = req.header('x-carebridge-atlassian-account-id');
+  const authHeader = req.header('authorization');
+  const bearerToken = authHeader?.startsWith('Bearer ')
+    ? authHeader.slice('Bearer '.length).trim()
+    : undefined;
+  return resolveVerifiedForgeDoctor({ atlassianAccountId, bearerToken });
+}
+
 export async function getOperationalBriefing(
-  _req: Request,
+  req: Request,
   res: Response,
   next: NextFunction
 ): Promise<void> {
   try {
-    const briefing = await getForgeOperationalBriefing();
+    const identity = await resolveCallerDoctorIdentity(req);
+    const briefing = await getForgeOperationalBriefing(identity);
     res.status(200).json(briefing);
   } catch (err) {
     next(err);
@@ -70,11 +81,8 @@ export async function getOperationalGaps(
   next: NextFunction
 ): Promise<void> {
   try {
-    const authHeader = req.header('authorization');
-    const bearerToken = authHeader?.startsWith('Bearer ')
-      ? authHeader.slice('Bearer '.length).trim()
-      : undefined;
-    const gaps = await getForgeOperationalGaps(bearerToken || undefined);
+    const identity = await resolveCallerDoctorIdentity(req);
+    const gaps = await getForgeOperationalGaps(identity);
     res.status(200).json(gaps);
   } catch (err) {
     next(err);
@@ -88,7 +96,8 @@ export async function getApprovedKnowledge(
 ): Promise<void> {
   try {
     const q = typeof req.query.q === 'string' ? req.query.q : undefined;
-    const knowledge = await getForgeApprovedKnowledge(q);
+    const identity = await resolveCallerDoctorIdentity(req);
+    const knowledge = await getForgeApprovedKnowledge(q, identity);
     res.status(200).json(knowledge);
   } catch (err) {
     next(err);

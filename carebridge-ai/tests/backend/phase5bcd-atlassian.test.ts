@@ -78,8 +78,34 @@ function makeQueryBuilder(table: string) {
     }
 
     if (table === 'profiles') {
-      const p = filters.id ? profiles.get(String(filters.id)) ?? null : null;
-      return { data: p ? [p] : [], error: null };
+      const allProfiles = Array.from(profiles.values());
+      if (updatePayload) {
+        const target = allProfiles.find(
+          (p) =>
+            (!filters.id || p.id === filters.id) &&
+            (!filters.carebridge_id || p.carebridge_id === filters.carebridge_id)
+        );
+        if (!target) return { data: null, error: { message: 'Not found' } };
+        if (
+          updatePayload.atlassian_account_id &&
+          allProfiles.some(
+            (p) => p.id !== target.id && p.atlassian_account_id === updatePayload!.atlassian_account_id
+          )
+        ) {
+          return { data: null, error: { code: '23505', message: 'Duplicate atlassian_account_id' } };
+        }
+        Object.assign(target, updatePayload);
+        return { data: target, error: null };
+      }
+      return {
+        data: allProfiles.filter(
+          (p) =>
+            (!filters.id || p.id === filters.id) &&
+            (!filters.carebridge_id || p.carebridge_id === filters.carebridge_id) &&
+            (!filters.atlassian_account_id || p.atlassian_account_id === filters.atlassian_account_id)
+        ),
+        error: null,
+      };
     }
 
     if (table === 'doctor_patient_relationships') {
@@ -119,6 +145,7 @@ function makeQueryBuilder(table: string) {
         data: requests
           .filter((r) => {
             if (filters.id && r.id !== filters.id) return false;
+            if (inFilters.patient_id && !inFilters.patient_id.includes(r.patient_id)) return false;
             if (inFilters.status && !inFilters.status.includes(r.status)) return false;
             return true;
           })
@@ -305,6 +332,8 @@ beforeEach(() => {
   (env as { JSM_REQUEST_TYPE_ID?: string }).JSM_REQUEST_TYPE_ID = '2';
   (env as { CONFLUENCE_SPACE_KEY: string }).CONFLUENCE_SPACE_KEY = 'CCK';
   (env as { FORGE_SHARED_SECRET?: string }).FORGE_SHARED_SECRET = 'test-forge-shared-secret-1234';
+  (env as { DOCTOR_PROVISION_SECRET?: string }).DOCTOR_PROVISION_SECRET =
+    'test-doctor-provision-secret-1234';
 });
 
 describe('CareBridge Phase 5B/5C/5D Atlassian Integrations', () => {
@@ -607,23 +636,26 @@ describe('CareBridge Phase 5B/5C/5D Atlassian Integrations', () => {
 
       const forgeHeaders = { 'x-carebridge-forge-secret': 'test-forge-shared-secret-1234' };
 
-      // 2. Briefing returns aggregate counts only and zero PHI
-      const briefing = await apiRequest('GET', '/api/forge/operational-briefing', {
-        headers: forgeHeaders,
-      });
-      expect(briefing.status).toBe(200);
-      expect(briefing.body.scope).toBe('aggregate_only');
-      expect(briefing.body.metrics.unanswered_requests).toBe(1);
-      expect(briefing.body.metrics.overdue_follow_ups).toBe(2);
-      expect(briefing.body.metrics.pending_ai_approvals).toBe(2);
-      expect(JSON.stringify(briefing.body)).not.toContain('Rahul Verma');
-      expect(JSON.stringify(briefing.body)).not.toContain('Confidential patient question text');
+      // 2. Unverified / missing Forge identity context fails closed:
+      //    - briefing returns aggregate_only + ONLY patient_and_doctor knowledge
+      //    - gaps falls back to aggregate_only (ignores forged query params)
+      //    - knowledge returns ONLY patient_and_doctor pages (denies doctor_only)
+      const unverifiedBriefing = await apiRequest(
+        'GET',
+        '/api/forge/operational-briefing?atlassian_account_id=acct-doc-1',
+        { headers: forgeHeaders }
+      );
+      expect(unverifiedBriefing.status).toBe(200);
+      expect(unverifiedBriefing.body.scope).toBe('aggregate_only');
+      expect(unverifiedBriefing.body.audience_scope).toBe('patient_and_doctor');
+      expect(unverifiedBriefing.body.suggested_knowledge).toHaveLength(1);
+      expect(unverifiedBriefing.body.suggested_knowledge[0].title).toBe('Patient Education & FAQs');
+      expect(JSON.stringify(unverifiedBriefing.body)).not.toContain('Rahul Verma');
+      expect(JSON.stringify(unverifiedBriefing.body)).not.toContain('Confidential patient question text');
 
-      // 3. Gaps falls back to aggregate counts when trusted doctor JWT is unavailable
-      // (and ignores untrusted doctor_carebridge_id query parameters)
       const aggGaps = await apiRequest(
         'GET',
-        '/api/forge/operational-gaps?doctor_carebridge_id=CB-DOC-1001',
+        '/api/forge/operational-gaps?doctor_carebridge_id=CB-DOC-1001&atlassian_account_id=acct-doc-1',
         { headers: forgeHeaders }
       );
       expect(aggGaps.status).toBe(200);
@@ -632,32 +664,81 @@ describe('CareBridge Phase 5B/5C/5D Atlassian Integrations', () => {
       expect(aggGaps.body.items).toEqual([]);
       expect(aggGaps.body.counts.overdue_follow_ups).toBe(2);
 
-      // 4. Gaps returns item-level data ONLY for verified doctor JWT, excluding DOC2_ID records
-      const scopedGaps = await apiRequest('GET', '/api/forge/operational-gaps', {
-        headers: {
-          ...forgeHeaders,
-          Authorization: 'Bearer token-doc1',
-        },
+      const unverifiedKnowledge = await apiRequest('GET', '/api/forge/knowledge', {
+        headers: forgeHeaders,
       });
-      expect(scopedGaps.status).toBe(200);
-      expect(scopedGaps.body.scope).toBe('doctor_scoped');
-      expect(scopedGaps.body.item_level_available).toBe(true);
-      const itemIds = scopedGaps.body.items.map((i: { id: string }) => i.id);
+      expect(unverifiedKnowledge.status).toBe(200);
+      expect(unverifiedKnowledge.body.audience_scope).toBe('patient_and_doctor');
+      expect(unverifiedKnowledge.body.pages).toHaveLength(1);
+      expect(unverifiedKnowledge.body.pages[0].title).toBe('Patient Education & FAQs');
+
+      const unverifiedDoctorOnlySearch = await apiRequest('GET', '/api/forge/knowledge?q=follow', {
+        headers: forgeHeaders,
+      });
+      expect(unverifiedDoctorOnlySearch.status).toBe(200);
+      expect(unverifiedDoctorOnlySearch.body.pages).toHaveLength(0);
+
+      // 3. Unmapped Atlassian account ID & patient profile attempting doctor access both fail closed
+      const unmappedKnowledge = await apiRequest('GET', '/api/forge/knowledge', {
+        headers: { ...forgeHeaders, 'x-carebridge-atlassian-account-id': 'acct-unmapped' },
+      });
+      expect(unmappedKnowledge.status).toBe(200);
+      expect(unmappedKnowledge.body.audience_scope).toBe('patient_and_doctor');
+      expect(unmappedKnowledge.body.pages).toHaveLength(1);
+
+      const patientAttempt = await apiRequest('GET', '/api/forge/operational-gaps', {
+        headers: { ...forgeHeaders, Authorization: 'Bearer token-pat1' },
+      });
+      expect(patientAttempt.status).toBe(200);
+      expect(patientAttempt.body.scope).toBe('aggregate_only');
+      expect(patientAttempt.body.items).toEqual([]);
+
+      // 4. Admin-only Atlassian identity mapping rejects unauthenticated/non-doctor & succeeds with secret
+      const unauthMapping = await apiRequest('POST', '/api/auth/atlassian-mapping', {
+        body: { carebridge_id: 'CB-DOC-1001', atlassian_account_id: 'acct-doc-1' },
+      });
+      expect(unauthMapping.status).toBe(403);
+
+      const patMapping = await apiRequest('POST', '/api/auth/atlassian-mapping', {
+        headers: { 'x-doctor-provision-secret': 'test-doctor-provision-secret-1234' },
+        body: { carebridge_id: 'CB-PAT-2001', atlassian_account_id: 'acct-pat-1' },
+      });
+      expect(patMapping.status).toBe(400);
+
+      const docMapping = await apiRequest('POST', '/api/auth/atlassian-mapping', {
+        headers: { 'x-doctor-provision-secret': 'test-doctor-provision-secret-1234' },
+        body: { carebridge_id: 'CB-DOC-1001', atlassian_account_id: 'acct-doc-1' },
+      });
+      expect(docMapping.status).toBe(200);
+      expect(docMapping.body).toEqual({
+        carebridge_id: 'CB-DOC-1001',
+        atlassian_account_id: 'acct-doc-1',
+      });
+
+      // 5. Mapped doctor via trusted Atlassian accountId receives doctor-scoped gaps & doctor knowledge
+      //    while excluding DOC2_ID's records and zero PHI
+      const mappedGaps = await apiRequest('GET', '/api/forge/operational-gaps', {
+        headers: { ...forgeHeaders, 'x-carebridge-atlassian-account-id': 'acct-doc-1' },
+      });
+      expect(mappedGaps.status).toBe(200);
+      expect(mappedGaps.body.scope).toBe('doctor_scoped');
+      expect(mappedGaps.body.item_level_available).toBe(true);
+      const itemIds = mappedGaps.body.items.map((i: { id: string }) => i.id);
       expect(itemIds).toContain('fu-doc1');
       expect(itemIds).toContain('draft-doc1');
       expect(itemIds).not.toContain('fu-doc2');
       expect(itemIds).not.toContain('draft-doc2');
-      expect(JSON.stringify(scopedGaps.body)).not.toContain('Rahul Verma');
-      expect(JSON.stringify(scopedGaps.body)).not.toContain('Confidential patient question text');
+      expect(JSON.stringify(mappedGaps.body)).not.toContain('Rahul Verma');
+      expect(JSON.stringify(mappedGaps.body)).not.toContain('Confidential patient question text');
 
-      // 5. Knowledge returns only approved CCK pages and filters by query
-      const knowledge = await apiRequest('GET', '/api/forge/knowledge?q=follow', {
-        headers: forgeHeaders,
+      const mappedKnowledge = await apiRequest('GET', '/api/forge/knowledge?q=follow', {
+        headers: { ...forgeHeaders, 'x-carebridge-atlassian-account-id': 'acct-doc-1' },
       });
-      expect(knowledge.status).toBe(200);
-      expect(knowledge.body.space_key).toBe('CCK');
-      expect(knowledge.body.pages).toHaveLength(1);
-      expect(knowledge.body.pages[0].title).toBe('Follow-up Guidelines');
+      expect(mappedKnowledge.status).toBe(200);
+      expect(mappedKnowledge.body.space_key).toBe('CCK');
+      expect(mappedKnowledge.body.audience_scope).toBe('doctor_and_patient');
+      expect(mappedKnowledge.body.pages).toHaveLength(1);
+      expect(mappedKnowledge.body.pages[0].title).toBe('Follow-up Guidelines');
     } finally {
       globalThis.fetch = realFetch;
     }

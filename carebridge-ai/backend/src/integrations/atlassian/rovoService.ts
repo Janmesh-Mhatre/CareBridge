@@ -41,16 +41,43 @@ export interface RovoIntelligenceProvider {
   ): Promise<DoctorOperationalBriefing>;
 }
 
+async function getActivePatientIdsForDoctor(
+  client: SupabaseClient,
+  doctorId: string
+): Promise<string[]> {
+  const { data } = await client
+    .from('doctor_patient_relationships')
+    .select('patient_id')
+    .eq('doctor_id', doctorId)
+    .eq('relationship_status', 'active');
+
+  return ((data ?? []) as Array<{ patient_id: string }>).map((r) => r.patient_id);
+}
+
 async function computeOperationalMetrics(
   client: SupabaseClient,
   doctorId?: string
 ): Promise<OperationalMetrics> {
   const cutoff24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
 
-  const requestsQuery = client
-    .from('patient_requests')
-    .select('id, status, created_at')
-    .in('status', ['new', 'in_progress']);
+  let openRequests: Array<{ id: string; status: string; created_at: string }> = [];
+  if (doctorId) {
+    const patientIds = await getActivePatientIdsForDoctor(client, doctorId);
+    if (patientIds.length > 0) {
+      const { data } = await client
+        .from('patient_requests')
+        .select('id, status, created_at')
+        .in('patient_id', patientIds)
+        .in('status', ['new', 'in_progress']);
+      openRequests = (data ?? []) as Array<{ id: string; status: string; created_at: string }>;
+    }
+  } else {
+    const { data } = await client
+      .from('patient_requests')
+      .select('id, status, created_at')
+      .in('status', ['new', 'in_progress']);
+    openRequests = (data ?? []) as Array<{ id: string; status: string; created_at: string }>;
+  }
 
   let followUpsQuery = client
     .from('follow_ups')
@@ -68,18 +95,7 @@ async function computeOperationalMetrics(
     draftsQuery = draftsQuery.eq('doctor_id', doctorId);
   }
 
-  const [requestsRes, followUpsRes, draftsRes] = await Promise.all([
-    requestsQuery,
-    followUpsQuery,
-    draftsQuery,
-  ]);
-
-  const openRequests = (requestsRes.data ?? []) as Array<{
-    id: string;
-    status: string;
-    created_at: string;
-  }>;
-
+  const [followUpsRes, draftsRes] = await Promise.all([followUpsQuery, draftsQuery]);
   const waitingOver24h = openRequests.filter((r) => r.created_at < cutoff24h).length;
 
   return {
@@ -92,6 +108,25 @@ async function computeOperationalMetrics(
 
 export async function getAggregateOperationalBriefing(): Promise<DoctorOperationalBriefing> {
   const metrics = await computeOperationalMetrics(supabaseAdmin);
+  let suggestedKnowledge: KnowledgePageSummary[] = [];
+  try {
+    // Fail-closed: unverified callers receive only patient_and_doctor approved knowledge
+    suggestedKnowledge = await listKnowledgePages('patient');
+  } catch {
+    suggestedKnowledge = [];
+  }
+
+  return {
+    provider_status: rovoIntelligenceProvider.getProviderStatus(),
+    metrics,
+    suggested_knowledge: suggestedKnowledge,
+  };
+}
+
+export async function getVerifiedDoctorOperationalBriefing(
+  doctorId: string
+): Promise<DoctorOperationalBriefing> {
+  const metrics = await computeOperationalMetrics(supabaseAdmin, doctorId);
   let suggestedKnowledge: KnowledgePageSummary[] = [];
   try {
     suggestedKnowledge = await listKnowledgePages('doctor');
@@ -112,17 +147,24 @@ export async function getAggregateOperationalBriefing(): Promise<DoctorOperation
  */
 export async function getDoctorScopedGapItems(
   doctorId: string,
-  accessToken: string
+  accessToken?: string
 ): Promise<OperationalGapItem[]> {
-  const client = createSupabaseUserClient(accessToken);
+  const client = accessToken ? createSupabaseUserClient(accessToken) : supabaseAdmin;
   const frontendBase = env.FRONTEND_URL.replace(/\/+$/, '');
   const nowMs = Date.now();
+  const patientIds = await getActivePatientIdsForDoctor(client, doctorId);
+
+  const requestsPromise =
+    patientIds.length > 0
+      ? client
+          .from('patient_requests')
+          .select('id, category, status, created_at, patient:profiles!patient_requests_patient_id_fkey(carebridge_id)')
+          .in('patient_id', patientIds)
+          .in('status', ['new', 'in_progress'])
+      : Promise.resolve({ data: [] as unknown[] });
 
   const [requestsRes, followUpsRes, draftsRes] = await Promise.all([
-    client
-      .from('patient_requests')
-      .select('id, category, status, created_at, patient:profiles!patient_requests_patient_id_fkey(carebridge_id)')
-      .in('status', ['new', 'in_progress']),
+    requestsPromise,
     client
       .from('follow_ups')
       .select('id, status, due_date, created_at, patient:profiles!follow_ups_patient_id_fkey(carebridge_id)')

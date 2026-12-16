@@ -43,15 +43,20 @@ export async function onIssueUpdated(event) {
   }
 }
 
-export async function onGetBriefing() {
-  return fetchOperationalBriefing();
+function extractTrustedAccountId(context) {
+  const raw = context?.principal?.accountId || context?.accountId;
+  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
 }
 
-export async function onGetGaps() {
-  return fetchOperationalGaps();
+export async function onGetBriefing(_payload, context) {
+  return fetchOperationalBriefing(extractTrustedAccountId(context));
 }
 
-export async function onGetKnowledge(payload) {
+export async function onGetGaps(_payload, context) {
+  return fetchOperationalGaps(extractTrustedAccountId(context));
+}
+
+export async function onGetKnowledge(payload, context) {
   const query = typeof payload?.query === 'string' ? payload.query : undefined;
-  return fetchApprovedKnowledge(query);
+  return fetchApprovedKnowledge(query, extractTrustedAccountId(context));
 }
