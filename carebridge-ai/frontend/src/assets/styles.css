@@ -153,22 +153,14 @@ textarea:disabled { background: transparent; border-color: transparent; padding-
 .accordion-header-aside { display: flex; align-items: center; gap: 0.65rem; flex-shrink: 0; }
 .accordion-chevron { width: 18px; height: 18px; color: var(--text-2); transition: transform 0.18s ease; flex-shrink: 0; }
 .accordion-trigger[aria-expanded='true'] .accordion-chevron { transform: rotate(180deg); color: var(--text); }
-.accordion-panel {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  visibility: hidden;
-  transition: grid-template-rows 0.2s ease, opacity 0.18s ease, visibility 0.2s ease;
-}
-.accordion-panel[data-expanded='true'] {
-  grid-template-rows: 1fr;
-  opacity: 1;
-  visibility: visible;
-}
-.accordion-panel-inner { overflow: hidden; }
 .accordion-body {
   padding: 1rem 1.25rem 1.25rem;
   border-top: 1px solid var(--line);
+  animation: accordionFadeIn 0.16s ease;
+}
+@keyframes accordionFadeIn {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 /* Login */
@@ -202,4 +194,4 @@ textarea:disabled { background: transparent; border-color: transparent; padding-
   .accordion-trigger { padding: 0.9rem 1rem; align-items: flex-start; }
   .accordion-body { padding: 0.9rem 1rem 1rem; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }

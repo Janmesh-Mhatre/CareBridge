@@ -54,18 +54,16 @@ export default function AccordionCard({
           </svg>
         </div>
       </button>
-      <div
-        id={panelId}
-        role="region"
-        aria-labelledby={headerId}
-        aria-hidden={!expanded}
-        className="accordion-panel"
-        data-expanded={expanded}
-      >
-        <div className="accordion-panel-inner">
-          <div className="accordion-body">{children}</div>
+      {expanded && (
+        <div
+          id={panelId}
+          role="region"
+          aria-labelledby={headerId}
+          className="accordion-body"
+        >
+          {children}
         </div>
-      </div>
+      )}
     </article>
   );
 }
