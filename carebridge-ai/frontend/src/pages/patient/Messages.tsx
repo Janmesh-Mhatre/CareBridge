@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import StatusBadge from '../../components/StatusBadge';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import AccordionCard from '../../components/AccordionCard';
 import Notice from '../../components/Notice';
+import StatusBadge from '../../components/StatusBadge';
 import { useAuth } from '../../context/AuthContext';
 import {
   ApiError,
@@ -25,18 +26,19 @@ export default function Messages() {
   const { session } = useAuth();
   const [requests, setRequests] = useState<PatientRequestRecord[]>([]);
   const [consultations, setConsultations] = useState<ConsultationRecord[]>([]);
-  const [selectedRequest, setSelectedRequest] = useState<PatientRequestRecord | null>(null);
-  const [messages, setMessages] = useState<RequestMessageRecord[]>([]);
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+  const [threadsById, setThreadsById] = useState<Record<string, RequestMessageRecord[]>>({});
+  const [loadingThreads, setLoadingThreads] = useState<Record<string, boolean>>({});
+  const [replyById, setReplyById] = useState<Record<string, string>>({});
+  const [sendingById, setSendingById] = useState<Record<string, boolean>>({});
 
   const [subject, setSubject] = useState('');
   const [category, setCategory] = useState<RequestCategory>('Consultation clarification');
   const [consultationId, setConsultationId] = useState('');
   const [questionText, setQuestionText] = useState('');
-  const [replyText, setReplyText] = useState('');
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [sendingReply, setSendingReply] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'success' | 'validation' | 'error'; text: string } | null>(null);
 
   const loadList = useCallback(async () => {
@@ -49,12 +51,19 @@ export default function Messages() {
     setConsultations(consultRes.consultations);
   }, [session?.accessToken]);
 
-  const openThread = useCallback(
+  const fetchThread = useCallback(
     async (requestId: string) => {
       if (!session?.accessToken) return;
-      const detail = await requestsApi.getById(session.accessToken, requestId);
-      setSelectedRequest(detail.request);
-      setMessages(detail.messages);
+      setLoadingThreads((prev) => ({ ...prev, [requestId]: true }));
+      try {
+        const detail = await requestsApi.getById(session.accessToken, requestId);
+        setThreadsById((prev) => ({ ...prev, [requestId]: detail.messages }));
+        setRequests((prev) =>
+          prev.map((r) => (r.id === detail.request.id ? { ...r, ...detail.request } : r))
+        );
+      } finally {
+        setLoadingThreads((prev) => ({ ...prev, [requestId]: false }));
+      }
     },
     [session?.accessToken]
   );
@@ -81,15 +90,42 @@ export default function Messages() {
     };
   }, [session?.accessToken, loadList]);
 
-  // Periodic synchronization while a conversation is open
+  // Periodic synchronization while one or more question threads are expanded
   useEffect(() => {
-    if (!selectedRequest || !session?.accessToken) return;
+    if (expandedIds.size === 0 || !session?.accessToken) return;
+    const openIds = Array.from(expandedIds);
     const id = setInterval(() => {
-      openThread(selectedRequest.id).catch(() => {});
       loadList().catch(() => {});
+      for (const reqId of openIds) {
+        fetchThread(reqId).catch(() => {});
+      }
     }, 15000);
     return () => clearInterval(id);
-  }, [selectedRequest?.id, session?.accessToken, openThread, loadList]);
+  }, [expandedIds, session?.accessToken, fetchThread, loadList]);
+
+  const sortedRequests = useMemo(
+    () => [...requests].sort((a, b) => b.created_at.localeCompare(a.created_at)),
+    [requests]
+  );
+
+  function toggleQuestion(requestId: string) {
+    const isCurrentlyOpen = expandedIds.has(requestId);
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(requestId)) next.delete(requestId);
+      else next.add(requestId);
+      return next;
+    });
+
+    if (!isCurrentlyOpen) {
+      fetchThread(requestId).catch((err) => {
+        setNotice({
+          kind: 'error',
+          text: err instanceof ApiError ? err.message : 'Failed to load conversation history.',
+        });
+      });
+    }
+  }
 
   async function submitQuestion(e: FormEvent) {
     e.preventDefault();
@@ -113,8 +149,12 @@ export default function Messages() {
         message: questionText.trim(),
       });
       setRequests((prev) => [res.request, ...prev]);
-      setSelectedRequest(res.request);
-      setMessages(res.messages);
+      setThreadsById((prev) => ({ ...prev, [res.request.id]: res.messages }));
+      setExpandedIds((prev) => {
+        const next = new Set(prev);
+        next.add(res.request.id);
+        return next;
+      });
       setSubject('');
       setConsultationId('');
       setQuestionText('');
@@ -129,30 +169,29 @@ export default function Messages() {
     }
   }
 
-  async function sendFollowUpReply(e: FormEvent) {
+  async function sendFollowUpReply(e: FormEvent, requestId: string) {
     e.preventDefault();
-    if (!session?.accessToken || !selectedRequest) return;
-    if (!replyText.trim()) {
+    if (!session?.accessToken) return;
+    const text = (replyById[requestId] ?? '').trim();
+    if (!text) {
       setNotice({ kind: 'validation', text: 'Write a message before sending.' });
       return;
     }
 
-    setSendingReply(true);
+    setSendingById((prev) => ({ ...prev, [requestId]: true }));
     setNotice(null);
     try {
-      const res = await requestsApi.sendMessage(
-        session.accessToken,
-        selectedRequest.id,
-        replyText.trim()
-      );
-      setMessages((prev) => [...prev, res.message]);
-      setSelectedRequest(res.request);
+      const res = await requestsApi.sendMessage(session.accessToken, requestId, text);
+      setThreadsById((prev) => ({
+        ...prev,
+        [requestId]: [...(prev[requestId] ?? []), res.message],
+      }));
       setRequests((prev) =>
         prev.map((r) =>
           r.id === res.request.id ? { ...res.request, latest_message: res.message } : r
         )
       );
-      setReplyText('');
+      setReplyById((prev) => ({ ...prev, [requestId]: '' }));
       setNotice({ kind: 'success', text: 'Message sent.' });
     } catch (err) {
       setNotice({
@@ -160,7 +199,14 @@ export default function Messages() {
         text: err instanceof ApiError ? err.message : 'Failed to send message.',
       });
     } finally {
-      setSendingReply(false);
+      setSendingById((prev) => ({ ...prev, [requestId]: false }));
+    }
+  }
+
+  function handleRefresh() {
+    loadList().catch(() => {});
+    for (const reqId of expandedIds) {
+      fetchThread(reqId).catch(() => {});
     }
   }
 
@@ -240,117 +286,93 @@ export default function Messages() {
 
       <section className="section">
         <div className="page-header tight">
-          <h2>My Questions</h2>
-          <button
-            type="button"
-            className="link-btn"
-            onClick={() => {
-              loadList().catch(() => {});
-              if (selectedRequest) openThread(selectedRequest.id).catch(() => {});
-            }}
-          >
+          <div>
+            <h2 style={{ marginBottom: '0.2rem' }}>My Questions</h2>
+            <p className="hint">Select a question to view its conversation and doctor replies.</p>
+          </div>
+          <button type="button" className="link-btn" onClick={handleRefresh}>
             Refresh
           </button>
         </div>
 
         {loading && <Notice kind="loading">Loading your questions…</Notice>}
 
-        {!loading && requests.length === 0 ? (
+        {!loading && sortedRequests.length === 0 ? (
           <p className="empty">You have not submitted any questions yet.</p>
         ) : (
-          <ul className="list">
-            {requests.map((r) => (
-              <li className="item" key={r.id}>
-                <div>
-                  <p className="item-title">{r.subject}</p>
-                  <p className="hint">
-                    {r.category} · Submitted {fmtDateTime(r.created_at)}
-                    {r.assignee ? ` · Assigned to ${r.assignee.full_name}` : ''}
-                  </p>
-                  {r.latest_message && (
-                    <p className="hint" style={{ marginTop: '0.25rem' }}>
-                      Latest: {r.latest_message.message.slice(0, 120)}
-                      {r.latest_message.message.length > 120 ? '…' : ''}
+          <div className="accordion-list">
+            {sortedRequests.map((r) => {
+              const expanded = expandedIds.has(r.id);
+              const threadMessages = threadsById[r.id] ?? [];
+              const isLoadingThread = Boolean(loadingThreads[r.id]);
+              const isSending = Boolean(sendingById[r.id]);
+              const metaParts = [r.category, `Submitted ${fmtDateTime(r.created_at)}`];
+              if (r.assignee) metaParts.push(`Assigned to ${r.assignee.full_name}`);
+
+              return (
+                <AccordionCard
+                  key={r.id}
+                  id={`question-${r.id}`}
+                  title={r.subject}
+                  meta={metaParts.join(' · ')}
+                  badge={<StatusBadge status={r.status} />}
+                  expanded={expanded}
+                  onToggle={() => toggleQuestion(r.id)}
+                >
+                  {r.consultation && (
+                    <p className="hint" style={{ marginBottom: '0.75rem' }}>
+                      Related consultation: {fmtDate(r.consultation.consultation_date)}
+                      {r.consultation.reason_for_visit
+                        ? ` — ${r.consultation.reason_for_visit}`
+                        : ''}
                     </p>
                   )}
-                </div>
-                <div className="row">
-                  <StatusBadge status={r.status} />
-                  <button
-                    type="button"
-                    className="btn secondary"
-                    onClick={() => openThread(r.id)}
-                  >
-                    {selectedRequest?.id === r.id ? 'Viewing' : 'Open'}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
+
+                  {isLoadingThread && threadMessages.length === 0 ? (
+                    <Notice kind="loading">Loading conversation…</Notice>
+                  ) : threadMessages.length === 0 ? (
+                    <p className="empty">No messages in this conversation yet.</p>
+                  ) : (
+                    <ul className="list" style={{ marginBottom: '1rem' }}>
+                      {threadMessages.map((m) => {
+                        const isDoctor = m.sender?.role === 'doctor';
+                        return (
+                          <li className="thread" key={m.id}>
+                            <div className="item bare">
+                              <strong>
+                                {m.sender?.full_name ?? 'User'} ({isDoctor ? 'Doctor' : 'You'})
+                              </strong>
+                              <span className="hint">{fmtDateTime(m.created_at)}</span>
+                            </div>
+                            <p className={isDoctor ? 'reply' : undefined}>{m.message}</p>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+
+                  <form onSubmit={(e) => sendFollowUpReply(e, r.id)} noValidate>
+                    <div className="field">
+                      <label htmlFor={`p-reply-${r.id}`}>Send a follow-up message</label>
+                      <textarea
+                        id={`p-reply-${r.id}`}
+                        value={replyById[r.id] ?? ''}
+                        onChange={(e) =>
+                          setReplyById((prev) => ({ ...prev, [r.id]: e.target.value }))
+                        }
+                        placeholder="Write a follow-up message…"
+                      />
+                    </div>
+                    <button className="btn" type="submit" disabled={isSending}>
+                      {isSending ? 'Sending…' : 'Send message'}
+                    </button>
+                  </form>
+                </AccordionCard>
+              );
+            })}
+          </div>
         )}
       </section>
-
-      {selectedRequest && (
-        <section className="section" aria-label="Conversation">
-          <div className="page-header tight">
-            <div>
-              <h2>{selectedRequest.subject}</h2>
-              <p className="hint">
-                {selectedRequest.category}
-                {selectedRequest.consultation
-                  ? ` · Consultation ${fmtDate(selectedRequest.consultation.consultation_date)}`
-                  : ''}
-              </p>
-            </div>
-            <div className="row">
-              <StatusBadge status={selectedRequest.status} />
-              <button
-                type="button"
-                className="link-btn"
-                onClick={() => setSelectedRequest(null)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-
-          {messages.length === 0 ? (
-            <p className="empty">No messages in this conversation yet.</p>
-          ) : (
-            <ul className="list" style={{ marginBottom: '1rem' }}>
-              {messages.map((m) => {
-                const isDoctor = m.sender?.role === 'doctor';
-                return (
-                  <li className="thread" key={m.id}>
-                    <div className="item bare">
-                      <strong>
-                        {m.sender?.full_name ?? 'User'} ({isDoctor ? 'Doctor' : 'You'})
-                      </strong>
-                      <span className="hint">{fmtDateTime(m.created_at)}</span>
-                    </div>
-                    <p className={isDoctor ? 'reply' : undefined}>{m.message}</p>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-
-          <form onSubmit={sendFollowUpReply} noValidate>
-            <div className="field">
-              <label htmlFor="p-reply">Send a follow-up message</label>
-              <textarea
-                id="p-reply"
-                value={replyText}
-                onChange={(e) => setReplyText(e.target.value)}
-                placeholder="Write a follow-up message…"
-              />
-            </div>
-            <button className="btn" type="submit" disabled={sendingReply}>
-              {sendingReply ? 'Sending…' : 'Send message'}
-            </button>
-          </form>
-        </section>
-      )}
     </>
   );
 }

@@ -128,6 +128,49 @@ textarea:disabled { background: transparent; border-color: transparent; padding-
 .plain { margin: 0; padding-left: 1.2rem; }
 .plain li { margin-bottom: 0.35rem; }
 
+/* Accordion cards (My Consultations & Ask the Doctor) */
+.accordion-list { display: grid; gap: 0.75rem; }
+.accordion-card { border: 1px solid var(--line); border-radius: 8px; background: #fff; overflow: hidden; transition: border-color 0.15s ease; }
+.accordion-card:hover { border-color: #bdbdbd; }
+.accordion-card[data-expanded='true'] { border-color: #111; }
+.accordion-trigger {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  cursor: pointer;
+  background: #fff;
+  transition: background-color 0.15s ease;
+}
+.accordion-trigger:hover { background: var(--bg-2); }
+.accordion-trigger:focus-visible { outline: 2px solid #111; outline-offset: -2px; }
+.accordion-header-main { display: grid; gap: 0.2rem; min-width: 0; }
+.accordion-title { font-weight: 600; font-size: 0.98rem; color: var(--text); }
+.accordion-header-aside { display: flex; align-items: center; gap: 0.65rem; flex-shrink: 0; }
+.accordion-chevron { width: 18px; height: 18px; color: var(--text-2); transition: transform 0.18s ease; flex-shrink: 0; }
+.accordion-trigger[aria-expanded='true'] .accordion-chevron { transform: rotate(180deg); color: var(--text); }
+.accordion-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition: grid-template-rows 0.2s ease, opacity 0.18s ease, visibility 0.2s ease;
+}
+.accordion-panel[data-expanded='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+}
+.accordion-panel-inner { overflow: hidden; }
+.accordion-body {
+  padding: 1rem 1.25rem 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
 /* Login */
 .login-page { min-height: 100vh; display: grid; place-items: center; background: var(--bg-2); padding: 1.25rem; }
 .login-card { width: 100%; max-width: 380px; background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 2rem; display: grid; gap: 0.25rem; }
@@ -156,5 +199,7 @@ textarea:disabled { background: transparent; border-color: transparent; padding-
   .table td { display: grid; grid-template-columns: 7.5rem 1fr; gap: 0.5rem; border: 0; padding: 0.3rem 0; }
   .table td::before { content: attr(data-label); color: var(--text-2); font-size: 0.8rem; font-weight: 600; }
   h1 { font-size: 1.35rem; }
+  .accordion-trigger { padding: 0.9rem 1rem; align-items: flex-start; }
+  .accordion-body { padding: 0.9rem 1rem 1rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
